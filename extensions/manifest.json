@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "FeedGuard",
+  "version": "1.0.0",
+  "description": "AI-powered social media mental health protection",
+  "permissions": ["storage", "scripting"],
+  "host_permissions": ["https://www.facebook.com/*"],
+  "content_scripts": [
+    {
+      "matches": ["https://www.facebook.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_start"
+    }
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup/popup.html",
+    "default_title": "FeedGuard"
+  }
+}

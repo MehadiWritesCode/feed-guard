@@ -9,7 +9,7 @@ frontend/.env
 
 # Node.js
 frontend/node_modules/
-
+frontend/.next/
 # VS Code
 .vscode/
 .next/

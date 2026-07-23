@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>FeedGuard</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <div class="container">
+      <div class="header">
+        <h1>🛡️ FeedGuard</h1>
+        <p>Mental Health Protection</p>
+      </div>
+
+      <div id="stats" class="stats">
+        <div class="stat-item">
+          <span class="label">Posts Analyzed</span>
+          <span class="value" id="count">0</span>
+        </div>
+        <div class="stat-item">
+          <span class="label">Harmful Content</span>
+          <span class="value harmful" id="harmful">0</span>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button id="dashboard-btn" class="btn btn-primary">📊 Dashboard</button>
+        <button id="settings-btn" class="btn btn-secondary">⚙️ Settings</button>
+      </div>
+
+      <div class="footer">
+        <p>Status: <span id="status" class="status-active">● Active</span></p>
+      </div>
+    </div>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

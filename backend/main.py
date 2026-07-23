@@ -1,4 +1,4 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException,Query
 from fastapi.middleware.cors import CORSMiddleware
 from config import API_HOST, API_PORT
 from database import get_supabase
@@ -45,7 +45,25 @@ def create_user(user_id: str = None, email: str = None):
         raise HTTPException(status_code=400, detail=str(e))
 
 @app.post("/sessions/start")
-def start_session(user_id: str):
+def start_session(user_id: str = Query(...)):
+    """Start new session"""
+    try:
+        session_id = str(uuid.uuid4())
+        print(f"Creating session for user: {user_id}")
+
+        result = supabase.table("sessions").insert({
+            "id": session_id,
+            "user_id": user_id,
+            "start_time": datetime.utcnow().isoformat(),
+            "posts_analyzed": 0,
+            "harmful_posts_count": 0
+        }).execute()
+
+        print(f"Session created: {session_id}")
+        return {"session_id": session_id, "status": "started"}
+    except Exception as e:
+        print(f"Error creating session: {e}")
+        raise HTTPException(status_code=400, detail=str(e))
     try:
         session_id = str(uuid.uuid4())
 

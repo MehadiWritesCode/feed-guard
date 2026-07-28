@@ -4,10 +4,14 @@
   "version": "1.0.0",
   "description": "AI-powered social media mental health protection",
   "permissions": ["storage", "scripting"],
-  "host_permissions": ["https://www.facebook.com/*"],
+  "host_permissions": [
+    "https://www.facebook.com/*",
+    "https://m.facebook.com/*",
+    "http://localhost:8000/*"
+  ],
   "content_scripts": [
     {
-      "matches": ["https://www.facebook.com/*"],
+      "matches": ["https://www.facebook.com/*", "https://m.facebook.com/*"],
       "js": ["content.js"],
       "run_at": "document_start"
     }

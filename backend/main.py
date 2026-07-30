@@ -1,10 +1,11 @@
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Header
 from fastapi.middleware.cors import CORSMiddleware
 from supabase import create_client
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 import os
 from dotenv import load_dotenv
+import jwt
 
 load_dotenv()
 
@@ -35,51 +36,9 @@ def health():
 def start_session(user_id: str = Query(...)):
     """Start new session"""
     try:
-        # Step 1: Create user if not exists
-        try:
-            user_result = supabase.table("users").insert({
-                "id": user_id,
-                "username": f"user_{user_id[:10]}"
-            }).execute()
-            print(f"✅ User created: {user_id}")
-        except Exception as e:
-            if "duplicate" in str(e).lower() or "23505" in str(e):
-                print(f"⚠️ User already exists: {user_id}")
-            else:
-                print(f"⚠️ User creation issue: {e}")
-                # Continue anyway - user might exist
-
-        # Step 2: Create session
+        # Create session with user_id from auth
         session_id = str(uuid.uuid4())
 
-        session_result = supabase.table("sessions").insert({
-            "id": session_id,
-            "user_id": user_id,
-            "start_time": datetime.now(timezone.utc).isoformat(),
-            "posts_analyzed": 0,
-            "harmful_posts_count": 0
-        }).execute()
-
-        print(f"✅ Session created: {session_id}")
-        return {"session_id": session_id, "status": "started"}
-
-    except Exception as e:
-        print(f"❌ Error starting session: {e}")
-        raise HTTPException(status_code=400, detail=str(e))
-    """Start new session"""
-    try:
-        # Create user if not exists
-        try:
-            supabase.table("users").insert({
-                "id": user_id,
-                "username": f"user_{user_id[:10]}"
-            }).execute()
-            print(f"✅ User created: {user_id}")
-        except:
-            print(f"⚠️ User already exists: {user_id}")
-
-        # Create session
-        session_id = str(uuid.uuid4())
         result = supabase.table("sessions").insert({
             "id": session_id,
             "user_id": user_id,
@@ -88,17 +47,17 @@ def start_session(user_id: str = Query(...)):
             "harmful_posts_count": 0
         }).execute()
 
-        print(f"✅ Session created: {session_id}")
+        print(f"✅ Session created: {session_id} for user: {user_id}")
         return {"session_id": session_id, "status": "started"}
     except Exception as e:
-        print(f"❌ Error starting session: {e}")
+        print(f"❌ Error: {e}")
         raise HTTPException(status_code=400, detail=str(e))
 
 @app.get("/analyze/clickbait")
 def analyze_clickbait(text: str, user_id: str, session_id: str):
     """Analyze post for clickbait & save to database"""
     try:
-        # Placeholder ML - returns fake score
+        # Placeholder ML
         score = 0.5
         is_harmful = score > 0.6
 
@@ -113,10 +72,10 @@ def analyze_clickbait(text: str, user_id: str, session_id: str):
             "created_at": datetime.now(timezone.utc).isoformat()
         }).execute()
 
-        print(f"📊 Post analyzed & saved for session {session_id}")
+        print(f"📊 Post analyzed & saved")
         return {"score": score, "is_harmful": is_harmful}
     except Exception as e:
-        print(f"❌ Error analyzing: {e}")
+        print(f"❌ Error: {e}")
         raise HTTPException(status_code=400, detail=str(e))
 
 @app.get("/report/weekly")
@@ -148,15 +107,46 @@ def get_weekly_report(user_id: str):
         total_posts = len(posts)
         harmful_count = len(harmful_posts)
 
+        # Average screen time across sessions that have a total_screen_time recorded
+        screen_times = [s.get("total_screen_time") or 0 for s in sessions]
+        average_screen_time = (
+            round(sum(screen_times) / len(screen_times)) if screen_times else 0
+        )
+
+        # Simple addiction risk heuristic: proportion of harmful posts seen
+        addiction_risk = round(harmful_count / total_posts, 2) if total_posts else 0
+
+        # Get recent mood entries to compute a mood trend
+        mood_result = supabase.table("mood_tracking")\
+            .select("*")\
+            .eq("user_id", user_id)\
+            .order("date", desc=True)\
+            .limit(7)\
+            .execute()
+
+        mood_entries = mood_result.data or []
+        mood_trend = "neutral"
+        if len(mood_entries) >= 2:
+            # mood_entries is newest-first
+            latest = mood_entries[0]["mood_score"]
+            oldest = mood_entries[-1]["mood_score"]
+            if latest > oldest:
+                mood_trend = "improving"
+            elif latest < oldest:
+                mood_trend = "declining"
+
+        # Keys below MUST match what frontend/lib/api.ts fetchWeeklyReport() reads
         return {
-            "total_posts": total_posts,
-            "harmful_content": harmful_count,
-            "average_screen_time": 120,
-            "addiction_risk": 0.3,
-            "sessions_count": len(sessions)
+            "total_posts_analyzed": total_posts,
+            "harmful_content_detected": harmful_count,
+            "average_screen_time": average_screen_time,
+            "addiction_risk": addiction_risk,
+            "echo_chamber_score": 0,  # TODO: wire up real calculation once available
+            "mood_trend": mood_trend,
+            "sessions_count": len(sessions),
         }
     except Exception as e:
-        print(f"❌ Error fetching report: {e}")
+        print(f"❌ Error: {e}")
         raise HTTPException(status_code=400, detail=str(e))
 
 @app.get("/sessions")
@@ -169,7 +159,8 @@ def get_sessions(user_id: str):
             .order("created_at", desc=True)\
             .execute()
 
-        return result.data or []
+        # Wrapped in {"sessions": [...]} to match frontend/lib/api.ts fetchSessions()
+        return {"sessions": result.data or []}
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -185,6 +176,109 @@ def end_session(session_id: str, screen_time_minutes: int = 0):
         print(f"✅ Session ended: {session_id}")
         return {"status": "ended"}
     except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.get("/mood")
+def get_mood(user_id: str, days: int = 7):
+    """Get recent mood tracking entries for a user"""
+    try:
+        since_date = (datetime.now(timezone.utc) - timedelta(days=days)).date().isoformat()
+
+        result = supabase.table("mood_tracking")\
+            .select("*")\
+            .eq("user_id", user_id)\
+            .gte("date", since_date)\
+            .order("date", desc=False)\
+            .execute()
+
+        # Wrapped in {"mood_entries": [...]} to match frontend/lib/api.ts fetchMoodData()
+        return {"mood_entries": result.data or []}
+    except Exception as e:
+        print(f"❌ Error: {e}")
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.post("/mood")
+def save_mood(payload: dict):
+    """Save a mood entry. Body: { user_id, mood_score, content_exposure? }"""
+    try:
+        user_id = payload.get("user_id")
+        mood_score = payload.get("mood_score")
+
+        if not user_id:
+            raise HTTPException(status_code=400, detail="user_id is required")
+        if mood_score is None or not (0 <= mood_score <= 100):
+            raise HTTPException(status_code=400, detail="mood_score must be between 0 and 100")
+
+        result = supabase.table("mood_tracking").insert({
+            "id": str(uuid.uuid4()),
+            "user_id": user_id,
+            "mood_score": mood_score,
+            "content_exposure": payload.get("content_exposure"),
+            "date": datetime.now(timezone.utc).date().isoformat(),
+        }).execute()
+
+        print(f"✅ Mood entry saved for user: {user_id}")
+        return {"status": "saved"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"❌ Error: {e}")
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.get("/settings")
+def get_settings(user_id: str):
+    """Get user settings, creating defaults if none exist yet"""
+    try:
+        result = supabase.table("user_settings")\
+            .select("*")\
+            .eq("user_id", user_id)\
+            .execute()
+
+        if result.data:
+            return result.data[0]
+
+        # No settings row yet — create sensible defaults
+        default_settings = {
+            "id": str(uuid.uuid4()),
+            "user_id": user_id,
+            "auto_analyze": True,
+            "show_badges": True,
+            "min_confidence": 0.5,
+            "detox_mode": False,
+        }
+        insert_result = supabase.table("user_settings").insert(default_settings).execute()
+        return insert_result.data[0] if insert_result.data else default_settings
+    except Exception as e:
+        print(f"❌ Error: {e}")
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.put("/settings")
+def update_settings(payload: dict):
+    """Update user settings. Body: { user_id, ...settings }"""
+    try:
+        user_id = payload.get("user_id")
+        if not user_id:
+            raise HTTPException(status_code=400, detail="user_id is required")
+
+        updates = {k: v for k, v in payload.items() if k != "user_id"}
+        updates["updated_at"] = datetime.now(timezone.utc).isoformat()
+
+        result = supabase.table("user_settings")\
+            .update(updates)\
+            .eq("user_id", user_id)\
+            .execute()
+
+        if not result.data:
+            # No existing row — create one instead
+            insert_payload = {"id": str(uuid.uuid4()), "user_id": user_id, **updates}
+            supabase.table("user_settings").insert(insert_payload).execute()
+
+        print(f"✅ Settings updated for user: {user_id}")
+        return {"status": "updated"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"❌ Error: {e}")
         raise HTTPException(status_code=400, detail=str(e))
 
 if __name__ == "__main__":

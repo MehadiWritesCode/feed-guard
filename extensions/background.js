@@ -1,3 +1,5 @@
+//extensions/background.js
+
 console.log("🛡️ FeedGuard Background Service Worker Loaded");
 
 // Listen for messages from content script

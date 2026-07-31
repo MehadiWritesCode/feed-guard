@@ -6,6 +6,9 @@ from datetime import datetime, timezone, timedelta
 import os
 from dotenv import load_dotenv
 import jwt
+import logging
+
+logging.basicConfig(level=logging.INFO)
 
 from models import toxicity
 
@@ -175,18 +178,25 @@ def get_sessions(user_id: str):
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-@app.put("/sessions/{session_id}/end")
-def end_session(session_id: str, screen_time_minutes: int = 0):
-    """End session"""
+@app.post("/sessions/{session_id}/end")
+def end_session(session_id: str, payload: dict):
+    """End session. sendBeacon সবসময় POST পাঠায় এবং ডেটা JSON body-তে থাকে,
+    তাই এখানে query param-এর বদলে body থেকে screen_time_minutes নেওয়া হচ্ছে।
+    """
     try:
+        screen_time_minutes = payload.get("screen_time_minutes", 0)
+
         result = supabase.table("sessions").update({
             "end_time": datetime.now(timezone.utc).isoformat(),
-            "total_screen_time": screen_time_minutes
+            "total_screen_time": screen_time_minutes,
+            "posts_analyzed": payload.get("posts_analyzed", 0),
+            "harmful_posts_count": payload.get("harmful_posts_count", 0),
         }).eq("id", session_id).execute()
 
-        print(f"✅ Session ended: {session_id}")
+        print(f"✅ Session ended: {session_id} ({screen_time_minutes} min)")
         return {"status": "ended"}
     except Exception as e:
+        print(f"❌ Error ending session: {e}")
         raise HTTPException(status_code=400, detail=str(e))
 
 @app.get("/mood")

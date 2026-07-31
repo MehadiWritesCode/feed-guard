@@ -9,38 +9,84 @@ let currentSessionId = null;
 let postsAnalyzed = 0;
 let harmfulCount = 0;
 let sessionStartTime = Date.now();
+let sessionStarting = false;
+const AUTH_POLL_INTERVAL_MS = 3000;
+let authPollTimer = null;
 
 // Initialize on page load
 async function initialize() {
   try {
-    // Check if we have an existing user_id in extension storage
-    chrome.storage.local.get(["feedguard_user_id"], async (result) => {
+    chrome.storage.local.get(["feedguard_user_id"], (result) => {
       if (result.feedguard_user_id) {
         currentUserId = result.feedguard_user_id;
-        console.log("✅ Using stored Supabase auth user ID:", currentUserId);
+        console.log("✅ Using real Supabase auth UUID:", currentUserId);
+        startSession();
       } else {
-        // Fallback: generate anonymous ID (this will still have FK issues in DB unless backend handles it)
-        currentUserId = `anon_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
-        console.log("⚠️ No auth found, using anon ID:", currentUserId);
-
-        // Try to save it for future reference
-        chrome.storage.local.set({ feedguard_user_id: currentUserId });
+        console.warn(
+          "⚠️ No authenticated user found. Please log in at the FeedGuard " +
+            "dashboard (http://localhost:3000) first — session tracking is " +
+            "paused until then.",
+        );
+        startAuthPolling();
       }
-
-      console.log("👤 Final User ID:", currentUserId);
-      startSession();
     });
   } catch (error) {
     console.error("❌ Initialization error:", error);
-    startSession();
   }
 }
 
+function startAuthPolling() {
+  if (authPollTimer) return;
+
+  authPollTimer = setInterval(() => {
+    chrome.storage.local.get(["feedguard_user_id"], (result) => {
+      if (result.feedguard_user_id) {
+        currentUserId = result.feedguard_user_id;
+        console.log("✅ Auth UUID became available:", currentUserId);
+        clearInterval(authPollTimer);
+        authPollTimer = null;
+        startSession();
+      }
+    });
+  }, AUTH_POLL_INTERVAL_MS);
+}
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== "local") return;
+
+  if (changes.feedguard_user_id) {
+    const newUserId = changes.feedguard_user_id.newValue;
+
+    if (!newUserId) {
+      // লগআউট হয়েছে
+      console.warn("⚠️ User logged out — pausing session tracking");
+      currentUserId = null;
+      currentSessionId = null;
+      startAuthPolling();
+      return;
+    }
+
+    if (newUserId !== currentUserId) {
+      console.log("🔄 Auth UUID changed, restarting session:", newUserId);
+      currentUserId = newUserId;
+      startSession();
+    }
+  }
+});
+
 async function startSession() {
   if (!currentUserId) {
-    console.error("❌ Cannot start session: no user ID");
+    console.error("❌ Cannot start session: no authenticated user ID");
     return;
   }
+
+  if (sessionStarting) {
+    console.log(
+      "⏭️ Session start already in progress, skipping duplicate call",
+    );
+    return;
+  }
+  sessionStarting = true;
 
   try {
     const response = await fetch(
@@ -59,6 +105,8 @@ async function startSession() {
     const data = await response.json();
     currentSessionId = data.session_id;
     sessionStartTime = Date.now();
+    postsAnalyzed = 0;
+    harmfulCount = 0;
 
     console.log("✅ Session started:", currentSessionId);
 
@@ -69,6 +117,8 @@ async function startSession() {
     });
   } catch (error) {
     console.error("❌ Session start error:", error);
+  } finally {
+    sessionStarting = false;
   }
 }
 

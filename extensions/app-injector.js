@@ -2,33 +2,12 @@
 
 console.log("🛡️ FeedGuard App Injector Loading...");
 
-function findSupabaseUserId() {
-  try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
-      if (!key || !key.startsWith("sb-") || !key.endsWith("-auth-token")) {
-        continue;
-      }
-
-      const raw = localStorage.getItem(key);
-      if (!raw) continue;
-
-      const parsed = JSON.parse(raw);
-      // Supabase v2 shape: { access_token, user: { id, ... }, ... }
-      const userId = parsed?.user?.id || parsed?.currentSession?.user?.id;
-
-      if (userId) {
-        return userId;
-      }
-    }
-  } catch (err) {
-    console.error("❌ Failed to parse Supabase session:", err);
-  }
-  return null;
-}
-
 function sendUserIdToExtension(userId) {
-  if (!userId) return;
+  if (!userId) {
+    chrome.runtime.sendMessage({ action: "clearAuthUserId" });
+    console.log("🧹 Cleared auth UUID (logout received)");
+    return;
+  }
 
   chrome.runtime.sendMessage(
     { action: "setAuthUserId", userId },
@@ -45,38 +24,21 @@ function sendUserIdToExtension(userId) {
   );
 }
 
-function syncAuthState() {
-  const userId = findSupabaseUserId();
+// dashboard পেজ (page.tsx) থেকে postMessage শোনা
+window.addEventListener("message", (event) => {
+  if (event.origin !== window.location.origin) return;
+  if (!event.data || event.data.source !== "feedguard-dashboard") return;
 
-  if (userId) {
-    sendUserIdToExtension(userId);
-  } else {
-    console.log("ℹ️ No Supabase session found yet (user may not be logged in)");
-    chrome.runtime.sendMessage({ action: "clearAuthUserId" });
-  }
-}
-
-function initialSync() {
-  syncAuthState();
-  setTimeout(syncAuthState, 1000);
-}
-
-if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", initialSync);
-} else {
-  initialSync();
-}
-
-window.addEventListener("storage", (event) => {
-  if (
-    event.key &&
-    event.key.startsWith("sb-") &&
-    event.key.endsWith("-auth-token")
-  ) {
-    console.log("🔄 Supabase auth state changed, re-syncing...");
-    syncAuthState();
+  if (event.data.type === "AUTH_USER_ID") {
+    console.log("📨 Received AUTH_USER_ID from dashboard:", event.data.userId);
+    sendUserIdToExtension(event.data.userId);
   }
 });
+
+window.postMessage(
+  { source: "feedguard-extension", type: "REQUEST_AUTH_USER_ID" },
+  window.location.origin,
+);
 
 chrome.storage.local.get(
   [
@@ -109,4 +71,4 @@ chrome.storage.local.get(
   },
 );
 
-console.log("🛡️ FeedGuard App Injector Ready");
+console.log("✅ App Injector Ready");

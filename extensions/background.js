@@ -2,23 +2,56 @@
 
 console.log("🛡️ FeedGuard Background Service Worker Loaded");
 
-// Listen for messages from content script
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-  console.log("📨 Message received from content script:", request);
+  console.log("📨 Message received:", request);
 
   if (request.action === "updateStats") {
-    // Update badge with harmful content count
     chrome.action.setBadgeText({
       text: String(request.harmfulContentCount || 0),
     });
 
-    // Set badge color
     chrome.action.setBadgeBackgroundColor({
       color: request.harmfulContentCount > 0 ? "#d32f2f" : "#4caf50",
     });
 
     console.log("✅ Badge updated:", request.harmfulContentCount);
     sendResponse({ status: "updated" });
+    return;
+  }
+
+  if (request.action === "setAuthUserId") {
+    const { userId } = request;
+
+    if (!userId) {
+      sendResponse({ status: "error", message: "userId missing" });
+      return;
+    }
+
+    chrome.storage.local.get(["feedguard_user_id"], (existing) => {
+      const changed = existing.feedguard_user_id !== userId;
+
+      chrome.storage.local.set({ feedguard_user_id: userId }, () => {
+        console.log(
+          changed
+            ? `✅ Auth UUID updated: ${userId}`
+            : `ℹ️ Auth UUID unchanged: ${userId}`,
+        );
+        sendResponse({ status: "stored", userId, changed });
+      });
+    });
+
+    return true;
+  }
+
+  if (request.action === "clearAuthUserId") {
+    chrome.storage.local.remove(
+      ["feedguard_user_id", "feedguard_session_id"],
+      () => {
+        console.log("🧹 Auth UUID cleared (logged out)");
+        sendResponse({ status: "cleared" });
+      },
+    );
+    return true; // async
   }
 });
 

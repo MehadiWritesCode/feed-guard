@@ -7,6 +7,8 @@ import os
 from dotenv import load_dotenv
 import jwt
 
+from models import toxicity
+
 load_dotenv()
 
 # Supabase setup
@@ -55,11 +57,19 @@ def start_session(user_id: str = Query(...)):
 
 @app.get("/analyze/clickbait")
 def analyze_clickbait(text: str, user_id: str, session_id: str):
-    """Analyze post for clickbait & save to database"""
+    """Analyze post for harmful content & save to database.
+    NOTE: এখনো endpoint নাম /analyze/clickbait, কিন্তু এখন এটা toxicity দিয়ে
+    কাজ করছে (roadmap-এর Step 1)। clickbait/emotion model বসার পর এটা
+    /analyze/post-এ rename এবং combine.py দিয়ে সব মিলিয়ে চূড়ান্ত সিদ্ধান্ত
+    নেওয়া হবে।
+    """
     try:
-        # Placeholder ML
-        score = 0.5
-        is_harmful = score > 0.6
+        tox = toxicity.predict(text)
+
+        # আপাতত শুধু toxicity দিয়ে harmful_score — clickbait/emotion model
+        # বসানোর পর combine.py-এর weighted rule দিয়ে replace হবে
+        harmful_score = tox["toxicity_score"]
+        is_harmful = harmful_score > 0.6
 
         # Save to database
         supabase.table("analyzed_posts").insert({
@@ -67,13 +77,14 @@ def analyze_clickbait(text: str, user_id: str, session_id: str):
             "session_id": session_id,
             "user_id": user_id,
             "post_text": text[:500] if text else "",
-            "clickbait_score": score,
+            "clickbait_score": 0.0,  # পরের ধাপে বসবে
+            "toxicity_score": tox["toxicity_score"],
             "is_harmful": is_harmful,
             "created_at": datetime.now(timezone.utc).isoformat()
         }).execute()
 
-        print(f"📊 Post analyzed & saved")
-        return {"score": score, "is_harmful": is_harmful}
+        print(f"📊 Post analyzed & saved — toxicity={tox['toxicity_score']}, harmful={is_harmful}")
+        return {"score": harmful_score, "is_harmful": is_harmful, "toxicity": tox}
     except Exception as e:
         print(f"❌ Error: {e}")
         raise HTTPException(status_code=400, detail=str(e))

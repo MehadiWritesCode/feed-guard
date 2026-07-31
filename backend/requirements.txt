@@ -3,3 +3,5 @@ uvicorn==0.24.0
 pydantic==2.5.0
 python-dotenv==1.0.0
 supabase==2.0.3
+transformers>=4.30.0
+torch>=2.1.0

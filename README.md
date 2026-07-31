@@ -1,5 +1,8 @@
-# 🛡️ FeedGuard
+LICENSE
+Copyright © 2026 **Md. Mehadi Hasan**.
+This project is licensed under [CC BY-NC-SA 4.0](https://github.com/MehadiWritesCode/cgcp/blob/main/LICENSE).
 
+# 🛡️ FeedGuard
 **AI-powered Chrome extension that protects your mental health on Facebook.**
 
 FeedGuard watches your Facebook feed in real time and flags clickbait, toxic, and emotionally manipulative content — then shows you a weekly report of what you've been exposed to.

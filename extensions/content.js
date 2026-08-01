@@ -1,19 +1,22 @@
 // extensions/content.js
+// FeedGuard Chrome Extension - Content Script for Facebook Feed Analysis
 
 console.log("🛡️ FeedGuard Content Script Loading...");
 
 const API_BASE_URL = "http://localhost:8000";
 
+// Global state variables
 let currentUserId = null;
 let currentSessionId = null;
 let postsAnalyzed = 0;
 let harmfulCount = 0;
 let sessionStartTime = Date.now();
 let sessionStarting = false;
+
 const AUTH_POLL_INTERVAL_MS = 3000;
 let authPollTimer = null;
 
-// Initialize on page load
+// Initialize script: check if user is authenticated
 async function initialize() {
   try {
     chrome.storage.local.get(["feedguard_user_id"], (result) => {
@@ -23,9 +26,7 @@ async function initialize() {
         startSession();
       } else {
         console.warn(
-          "⚠️ No authenticated user found. Please log in at the FeedGuard " +
-            "dashboard (http://localhost:3000) first — session tracking is " +
-            "paused until then.",
+          "❌ No authenticated user found. Please log in at http://localhost:3000",
         );
         startAuthPolling();
       }
@@ -35,6 +36,7 @@ async function initialize() {
   }
 }
 
+// Poll storage for auth UUID when user logs in
 function startAuthPolling() {
   if (authPollTimer) return;
 
@@ -51,6 +53,7 @@ function startAuthPolling() {
   }, AUTH_POLL_INTERVAL_MS);
 }
 
+// Listen for auth changes in storage (login/logout)
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "local") return;
 
@@ -58,7 +61,6 @@ chrome.storage.onChanged.addListener((changes, area) => {
     const newUserId = changes.feedguard_user_id.newValue;
 
     if (!newUserId) {
-      // লগআউট হয়েছে
       console.warn("⚠️ User logged out — pausing session tracking");
       currentUserId = null;
       currentSessionId = null;
@@ -74,6 +76,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
   }
 });
 
+// Start a new browsing session in the backend
 async function startSession() {
   if (!currentUserId) {
     console.error("❌ Cannot start session: no authenticated user ID");
@@ -82,7 +85,7 @@ async function startSession() {
 
   if (sessionStarting) {
     console.log(
-      "⏭️ Session start already in progress, skipping duplicate call",
+      "ℹ️ Session start already in progress, skipping duplicate call",
     );
     return;
   }
@@ -105,12 +108,11 @@ async function startSession() {
     const data = await response.json();
     currentSessionId = data.session_id;
     sessionStartTime = Date.now();
-    postsAnalyzed = 0;
+    postsAnalyzed = 0; // Reset counters for new session
     harmfulCount = 0;
 
     console.log("✅ Session started:", currentSessionId);
 
-    // Save session ID to storage
     chrome.storage.local.set({
       feedguard_session_id: currentSessionId,
       feedguard_session_start: sessionStartTime,
@@ -122,27 +124,73 @@ async function startSession() {
   }
 }
 
-// Monitor for new posts on Facebook
+// MutationObserver to detect new posts as they load
 const observer = new MutationObserver(() => {
-  const posts = document.querySelectorAll('[data-testid="post"]');
-  posts.forEach((post) => {
-    if (!post.hasAttribute("data-feedguard-analyzed")) {
-      analyzePost(post);
-      post.setAttribute("data-feedguard-analyzed", "true");
-    }
-  });
+  scanExistingPosts();
 });
 
-async function analyzePost(postElement) {
-  const textContent = postElement.innerText;
+// Create a fingerprint of post text to avoid duplicate analysis
+function getTextFingerprint(text) {
+  return `${text.length}:${text.substring(0, 80)}`;
+}
 
-  // Skip if text too short or no session
-  if (!textContent || textContent.length < 10 || !currentSessionId) {
+// Extract meaningful post text from Facebook's nested DOM structure
+function extractPostText(article) {
+  // Try multiple selectors in order of specificity
+  const selectors = [
+    'div[role="feed"] p', // Normal post paragraph text
+    'span[role="textbox"]', // Comment box text
+    '[class*="message"]', // Elements with message class
+    'div[data-testid*="post"]', // Facebook test data attributes
+    'p[class*="post"]', // Post paragraphs
+  ];
+
+  // First pass: try specific selectors
+  for (const selector of selectors) {
+    const element = article.querySelector(selector);
+    if (element) {
+      const text = element.innerText?.trim();
+      if (text && text.length > 20) {
+        return text;
+      }
+    }
+  }
+
+  // Second pass: collect all text and return longest chunk
+  const texts = [];
+  article.querySelectorAll("p, span, div").forEach((elem) => {
+    const text = elem.innerText?.trim();
+    if (text && text.length > 15) {
+      // Skip buttons and metadata
+      if (!text.match(/^(Like|Comment|Share|Reply|👍|❤️|😂|😮|😢|🔥)/i)) {
+        texts.push(text);
+      }
+    }
+  });
+
+  if (texts.length > 0) {
+    return texts.sort((a, b) => b.length - a.length)[0];
+  }
+
+  // Fallback: return all article text if nothing else works
+  const fallbackText = article.innerText?.trim() || "";
+  if (fallbackText.length > 20) {
+    return fallbackText;
+  }
+
+  return null;
+}
+
+// Send post to backend for toxicity analysis
+async function analyzePost(postElement) {
+  const textContent = extractPostText(postElement);
+
+  // Skip if text is too short or session not started
+  if (!textContent || textContent.length < 20 || !currentSessionId) {
     return;
   }
 
   try {
-    // Use POST instead of GET to avoid logging post text in server logs
     const response = await fetch(`${API_BASE_URL}/analyze/clickbait`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -159,22 +207,25 @@ async function analyzePost(postElement) {
     }
 
     const data = await response.json();
-    postsAnalyzed++;
+    postsAnalyzed++; // Increment counter
 
-    console.log(`📊 Post analyzed (${postsAnalyzed}):`, data.score);
+    console.log(
+      `✅ Post analyzed (${postsAnalyzed}): toxicity=${Math.round(data.score * 100)}%`,
+    );
 
+    // If harmful content detected, show badge and update stats
     if (data.is_harmful) {
-      harmfulCount++;
+      harmfulCount++; // Increment harmful counter
       addWarningBadge(postElement, data);
 
-      // Send message to background script to update badge
+      // Notify background script to update icon badge
       chrome.runtime.sendMessage({
         action: "updateStats",
         postsAnalyzed,
         harmfulContentCount: harmfulCount,
       });
 
-      // Also update extension storage
+      // Persist stats to storage
       chrome.storage.local.set({
         feedguard_posts_analyzed: postsAnalyzed,
         feedguard_harmful_count: harmfulCount,
@@ -185,30 +236,54 @@ async function analyzePost(postElement) {
   }
 }
 
+// Render a warning badge on harmful posts
 function addWarningBadge(postElement, data) {
+  // Avoid duplicate badges on same post
+  if (postElement.dataset.badgeAdded) {
+    return;
+  }
+
   const badge = document.createElement("div");
   const score = Math.round(data.score * 100);
 
-  badge.innerHTML = `
-    <div style="
-      background: #d32f2f;
-      color: white;
-      padding: 8px 12px;
-      border-radius: 4px;
-      font-size: 12px;
-      font-weight: bold;
-      margin: 8px 0;
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      box-shadow: 0 2px 4px rgba(0,0,0,0.3);
-    ">
-      ⚠️ Harmful Content Detected (${score}% confidence)
-    </div>
-  `;
+  // Create badge with strong styling to override Facebook CSS
+  badge.className = "feedguard-warning-badge";
+  badge.innerHTML = `🚨 Harmful Content Detected (${score}% confidence)`;
+
+  // Use !important to ensure styling isn't overridden by Facebook
+  badge.setAttribute(
+    "style",
+    `
+    background: #d32f2f !important;
+    color: white !important;
+    padding: 8px 12px !important;
+    border-radius: 4px !important;
+    font-size: 12px !important;
+    font-weight: bold !important;
+    margin: 8px 0 !important;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.3) !important;
+    display: block !important;
+    z-index: 9999 !important;
+    position: relative !important;
+  `,
+  );
 
   postElement.insertBefore(badge, postElement.firstChild);
+  postElement.dataset.badgeAdded = "true";
+  console.log(`✅ Badge added to post with ${score}% toxicity score`);
 }
 
-// Start observing when DOM is ready
+// Debounce helper to prevent excessive function calls
+function debounce(fn, delay) {
+  let timeout;
+  return function (...args) {
+    clearTimeout(timeout);
+    timeout = setTimeout(() => fn.apply(this, args), delay);
+  };
+}
+
+// Start monitoring DOM for new posts
 function startObserver() {
   if (!document.body) {
     console.log("⏳ Waiting for document.body...");
@@ -216,36 +291,84 @@ function startObserver() {
     return;
   }
 
+  // Watch for DOM changes
   observer.observe(document.body, {
     childList: true,
     subtree: true,
+    characterData: true,
   });
-  console.log("✅ Observer started, monitoring for posts...");
+  console.log("👀 Observer started, monitoring for posts...");
+
+  // Listen for scroll events (Facebook loads posts dynamically)
+  window.addEventListener(
+    "scroll",
+    debounce(() => {
+      console.log("📍 Scrolling detected... scanning for new posts");
+      scanExistingPosts();
+    }, 500),
+  );
+
+  // Periodic scan as fallback (MutationObserver might miss some changes)
+  setInterval(scanExistingPosts, 3000);
 }
 
-// Initialize
+// Scan current DOM for posts and analyze any new ones
+function scanExistingPosts() {
+  const posts = document.querySelectorAll('[role="article"]');
+
+  if (posts.length === 0) {
+    console.log("ℹ️ No posts found yet (Facebook may still be loading)");
+    return;
+  }
+
+  console.log(`📍 Scanning ${posts.length} posts...`);
+
+  posts.forEach((post, index) => {
+    const textContent = extractPostText(post);
+
+    // Skip posts with insufficient text
+    if (!textContent || textContent.length < 20) {
+      console.log(`  Post ${index}: ⏭️ Skipping (text too short)`);
+      return;
+    }
+
+    // Check if post has already been analyzed using fingerprint
+    const fingerprint = getTextFingerprint(textContent);
+    if (post.dataset.feedguardFingerprint !== fingerprint) {
+      post.dataset.feedguardFingerprint = fingerprint;
+      console.log(`  Post ${index}: ✅ Found new content - analyzing...`);
+      analyzePost(post);
+    }
+  });
+}
+
+// Start script when DOM is ready
 document.addEventListener("DOMContentLoaded", initialize);
 startObserver();
 
-// End session and send stats when page unload
+// Send session end stats when page unloads
 window.addEventListener("beforeunload", () => {
   if (currentSessionId) {
     const sessionDurationMinutes = Math.round(
       (Date.now() - sessionStartTime) / 1000 / 60,
     );
 
-    // Use sendBeacon for reliability (works even if fetch is cancelled)
+    console.log(
+      `📤 Session ending: ${postsAnalyzed} posts analyzed, ${harmfulCount} harmful`,
+    );
+
+    // Use sendBeacon to ensure data is sent even if page closes
     navigator.sendBeacon(
       `${API_BASE_URL}/sessions/${encodeURIComponent(currentSessionId)}/end`,
       JSON.stringify({
-        screen_time_minutes: Math.max(1, sessionDurationMinutes), // At least 1 minute
+        screen_time_minutes: Math.max(1, sessionDurationMinutes),
         posts_analyzed: postsAnalyzed,
         harmful_posts_count: harmfulCount,
       }),
     );
 
-    console.log("✅ Session ended via sendBeacon");
+    console.log("📤 Session ended via sendBeacon");
   }
 });
 
-console.log("🛡️ FeedGuard Content Script Ready");
+console.log("✅ FeedGuard Content Script Ready - monitoring Facebook feed");

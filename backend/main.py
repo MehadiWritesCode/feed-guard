@@ -1,7 +1,8 @@
-from fastapi import FastAPI, HTTPException, Query, Header
+from fastapi import FastAPI, HTTPException, Query, Header, Request
 from fastapi.middleware.cors import CORSMiddleware
 from supabase import create_client
 import uuid
+import json
 from datetime import datetime, timezone, timedelta
 import os
 from dotenv import load_dotenv
@@ -58,29 +59,34 @@ def start_session(user_id: str = Query(...)):
         print(f"❌ Error: {e}")
         raise HTTPException(status_code=400, detail=str(e))
 
-@app.get("/analyze/clickbait")
-def analyze_clickbait(text: str, user_id: str, session_id: str):
+@app.post("/analyze/clickbait")
+async def analyze_clickbait(request: Request):
     """Analyze post for harmful content & save to database.
-    NOTE: এখনো endpoint নাম /analyze/clickbait, কিন্তু এখন এটা toxicity দিয়ে
-    কাজ করছে (roadmap-এর Step 1)। clickbait/emotion model বসার পর এটা
-    /analyze/post-এ rename এবং combine.py দিয়ে সব মিলিয়ে চূড়ান্ত সিদ্ধান্ত
-    নেওয়া হবে।
+    content.js JSON body-তে { text, user_id, session_id } পাঠায় (POST),
+    তাই এখানে raw body পড়ে parse করা হচ্ছে।
     """
     try:
+        raw_body = await request.body()
+        payload = json.loads(raw_body) if raw_body else {}
+
+        text = payload.get("text", "")
+        user_id = payload.get("user_id")
+        session_id = payload.get("session_id")
+
+        if not user_id or not session_id:
+            raise HTTPException(status_code=400, detail="user_id and session_id are required")
+
         tox = toxicity.predict(text)
 
-        # আপাতত শুধু toxicity দিয়ে harmful_score — clickbait/emotion model
-        # বসানোর পর combine.py-এর weighted rule দিয়ে replace হবে
         harmful_score = tox["toxicity_score"]
         is_harmful = harmful_score > 0.6
 
-        # Save to database
         supabase.table("analyzed_posts").insert({
             "id": str(uuid.uuid4()),
             "session_id": session_id,
             "user_id": user_id,
             "post_text": text[:500] if text else "",
-            "clickbait_score": 0.0,  # পরের ধাপে বসবে
+            "clickbait_score": 0.0,
             "toxicity_score": tox["toxicity_score"],
             "is_harmful": is_harmful,
             "created_at": datetime.now(timezone.utc).isoformat()
@@ -88,10 +94,11 @@ def analyze_clickbait(text: str, user_id: str, session_id: str):
 
         print(f"📊 Post analyzed & saved — toxicity={tox['toxicity_score']}, harmful={is_harmful}")
         return {"score": harmful_score, "is_harmful": is_harmful, "toxicity": tox}
+    except HTTPException:
+        raise
     except Exception as e:
         print(f"❌ Error: {e}")
         raise HTTPException(status_code=400, detail=str(e))
-
 @app.get("/report/weekly")
 def get_weekly_report(user_id: str):
     """Get weekly stats for dashboard"""
@@ -179,11 +186,16 @@ def get_sessions(user_id: str):
         raise HTTPException(status_code=400, detail=str(e))
 
 @app.post("/sessions/{session_id}/end")
-def end_session(session_id: str, payload: dict):
-    """End session. sendBeacon সবসময় POST পাঠায় এবং ডেটা JSON body-তে থাকে,
-    তাই এখানে query param-এর বদলে body থেকে screen_time_minutes নেওয়া হচ্ছে।
+async def end_session(session_id: str, request: Request):
+    """End session. sendBeacon সবসময় POST পাঠায়, এবং Content-Type সাধারণত
+    text/plain হয় (Blob type সেট করা না থাকলে) — তাই dict/pydantic body
+    parsing-এর বদলে raw body নিজে পড়ে JSON parse করা হচ্ছে, content-type
+    নির্বিশেষে কাজ করার জন্য।
     """
     try:
+        raw_body = await request.body()
+        payload = json.loads(raw_body) if raw_body else {}
+
         screen_time_minutes = payload.get("screen_time_minutes", 0)
 
         result = supabase.table("sessions").update({

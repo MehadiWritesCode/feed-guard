@@ -11,7 +11,7 @@ import logging
 
 logging.basicConfig(level=logging.INFO)
 
-from models import toxicity
+from models import toxicity, clickbait, emotion, sentiment
 
 load_dotenv()
 
@@ -31,7 +31,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# ============= ENDPOINTS =============
 
 @app.get("/health")
 def health():
@@ -61,7 +60,7 @@ def start_session(user_id: str = Query(...)):
 
 @app.post("/analyze/clickbait")
 async def analyze_clickbait(request: Request):
-    """Analyze post for harmful content & save to database.
+    """Analyze post using all 4 models: toxicity, clickbait, emotion, sentiment.
     content.js JSON body-তে { text, user_id, session_id } পাঠায় (POST),
     তাই এখানে raw body পড়ে parse করা হচ্ছে।
     """
@@ -77,8 +76,15 @@ async def analyze_clickbait(request: Request):
             raise HTTPException(status_code=400, detail="user_id and session_id are required")
 
         tox = toxicity.predict(text)
+        cb = clickbait.predict(text)
+        emo = emotion.predict(text)
+        sent = sentiment.predict(emo)
 
-        harmful_score = tox["toxicity_score"]
+        harmful_score = (
+            0.3 * cb["clickbait_score"]
+            + 0.4 * tox["toxicity_score"]
+            + 0.3 * emo["negative_emotion_score"]
+        )
         is_harmful = harmful_score > 0.6
 
         supabase.table("analyzed_posts").insert({
@@ -86,19 +92,31 @@ async def analyze_clickbait(request: Request):
             "session_id": session_id,
             "user_id": user_id,
             "post_text": text[:500] if text else "",
-            "clickbait_score": 0.0,
+            "clickbait_score": cb["clickbait_score"],
             "toxicity_score": tox["toxicity_score"],
+            "emotion_label": emo["dominant_emotion"],
+            "sentiment_score": sent["sentiment_score"],
             "is_harmful": is_harmful,
             "created_at": datetime.now(timezone.utc).isoformat()
         }).execute()
 
-        print(f"📊 Post analyzed & saved — toxicity={tox['toxicity_score']}, harmful={is_harmful}")
-        return {"score": harmful_score, "is_harmful": is_harmful, "toxicity": tox}
+        print(f"📊 Analyzed — clickbait={cb['clickbait_score']}, toxicity={tox['toxicity_score']}, "
+              f"emotion={emo['dominant_emotion']}, sentiment={sent['sentiment_label']}, harmful={is_harmful}")
+
+        return {
+            "score": harmful_score,
+            "is_harmful": is_harmful,
+            "toxicity": tox,
+            "clickbait": cb,
+            "emotion": emo,
+            "sentiment": sent,
+        }
     except HTTPException:
         raise
     except Exception as e:
         print(f"❌ Error: {e}")
         raise HTTPException(status_code=400, detail=str(e))
+
 @app.get("/report/weekly")
 def get_weekly_report(user_id: str):
     """Get weekly stats for dashboard"""
@@ -180,18 +198,13 @@ def get_sessions(user_id: str):
             .order("created_at", desc=True)\
             .execute()
 
-        # Wrapped in {"sessions": [...]} to match frontend/lib/api.ts fetchSessions()
         return {"sessions": result.data or []}
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
 @app.post("/sessions/{session_id}/end")
 async def end_session(session_id: str, request: Request):
-    """End session. sendBeacon সবসময় POST পাঠায়, এবং Content-Type সাধারণত
-    text/plain হয় (Blob type সেট করা না থাকলে) — তাই dict/pydantic body
-    parsing-এর বদলে raw body নিজে পড়ে JSON parse করা হচ্ছে, content-type
-    নির্বিশেষে কাজ করার জন্য।
-    """
+
     try:
         raw_body = await request.body()
         payload = json.loads(raw_body) if raw_body else {}
@@ -213,7 +226,7 @@ async def end_session(session_id: str, request: Request):
 
 @app.get("/mood")
 def get_mood(user_id: str, days: int = 7):
-    """Get recent mood tracking entries for a user"""
+
     try:
         since_date = (datetime.now(timezone.utc) - timedelta(days=days)).date().isoformat()
 
@@ -224,7 +237,6 @@ def get_mood(user_id: str, days: int = 7):
             .order("date", desc=False)\
             .execute()
 
-        # Wrapped in {"mood_entries": [...]} to match frontend/lib/api.ts fetchMoodData()
         return {"mood_entries": result.data or []}
     except Exception as e:
         print(f"❌ Error: {e}")
@@ -232,7 +244,6 @@ def get_mood(user_id: str, days: int = 7):
 
 @app.post("/mood")
 def save_mood(payload: dict):
-    """Save a mood entry. Body: { user_id, mood_score, content_exposure? }"""
     try:
         user_id = payload.get("user_id")
         mood_score = payload.get("mood_score")
@@ -260,7 +271,6 @@ def save_mood(payload: dict):
 
 @app.get("/settings")
 def get_settings(user_id: str):
-    """Get user settings, creating defaults if none exist yet"""
     try:
         result = supabase.table("user_settings")\
             .select("*")\
@@ -270,7 +280,6 @@ def get_settings(user_id: str):
         if result.data:
             return result.data[0]
 
-        # No settings row yet — create sensible defaults
         default_settings = {
             "id": str(uuid.uuid4()),
             "user_id": user_id,
@@ -287,7 +296,6 @@ def get_settings(user_id: str):
 
 @app.put("/settings")
 def update_settings(payload: dict):
-    """Update user settings. Body: { user_id, ...settings }"""
     try:
         user_id = payload.get("user_id")
         if not user_id:

@@ -119,75 +119,62 @@ async def analyze_clickbait(request: Request):
 
 @app.get("/report/weekly")
 def get_weekly_report(user_id: str):
-    """Get weekly stats for dashboard"""
     try:
-        # Get recent sessions
         sessions_result = supabase.table("sessions")\
-            .select("*")\
-            .eq("user_id", user_id)\
-            .order("created_at", desc=True)\
-            .limit(7)\
-            .execute()
-
+            .select("*").eq("user_id", user_id)\
+            .order("created_at", desc=True).limit(7).execute()
         sessions = sessions_result.data or []
 
-        # Get analyzed posts
         posts_result = supabase.table("analyzed_posts")\
-            .select("*")\
-            .eq("user_id", user_id)\
-            .order("created_at", desc=True)\
-            .limit(100)\
-            .execute()
-
+            .select("*").eq("user_id", user_id)\
+            .order("created_at", desc=True).limit(100).execute()
         posts = posts_result.data or []
         harmful_posts = [p for p in posts if p.get('is_harmful')]
 
-        # Calculate stats
         total_posts = len(posts)
         harmful_count = len(harmful_posts)
 
-        # Average screen time across sessions that have a total_screen_time recorded
         screen_times = [s.get("total_screen_time") or 0 for s in sessions]
-        average_screen_time = (
-            round(sum(screen_times) / len(screen_times)) if screen_times else 0
-        )
+        average_screen_time = round(sum(screen_times) / len(screen_times)) if screen_times else 0
 
-        # Simple addiction risk heuristic: proportion of harmful posts seen
         addiction_risk = round(harmful_count / total_posts, 2) if total_posts else 0
 
-        # Get recent mood entries to compute a mood trend
-        mood_result = supabase.table("mood_tracking")\
-            .select("*")\
-            .eq("user_id", user_id)\
-            .order("date", desc=True)\
-            .limit(7)\
-            .execute()
+        avg_clickbait = round(sum(p.get("clickbait_score", 0) for p in posts) / total_posts, 3) if total_posts else 0
+        avg_toxicity = round(sum(p.get("toxicity_score", 0) for p in posts) / total_posts, 3) if total_posts else 0
 
+        emotion_counts = {}
+        for p in posts:
+            label = p.get("emotion_label")
+            if label:
+                emotion_counts[label] = emotion_counts.get(label, 0) + 1
+        dominant_emotion = max(emotion_counts, key=emotion_counts.get) if emotion_counts else None
+
+        mood_result = supabase.table("mood_tracking")\
+            .select("*").eq("user_id", user_id)\
+            .order("date", desc=True).limit(7).execute()
         mood_entries = mood_result.data or []
         mood_trend = "neutral"
         if len(mood_entries) >= 2:
-            # mood_entries is newest-first
             latest = mood_entries[0]["mood_score"]
             oldest = mood_entries[-1]["mood_score"]
-            if latest > oldest:
-                mood_trend = "improving"
-            elif latest < oldest:
-                mood_trend = "declining"
+            mood_trend = "improving" if latest > oldest else "declining" if latest < oldest else "neutral"
 
-        # Keys below MUST match what frontend/lib/api.ts fetchWeeklyReport() reads
         return {
             "total_posts_analyzed": total_posts,
             "harmful_content_detected": harmful_count,
             "average_screen_time": average_screen_time,
             "addiction_risk": addiction_risk,
-            "echo_chamber_score": 0,  # TODO: wire up real calculation once available
+            "echo_chamber_score": 0,
             "mood_trend": mood_trend,
             "sessions_count": len(sessions),
+            "avg_clickbait_score": avg_clickbait,
+            "avg_toxicity_score": avg_toxicity,
+            "dominant_emotion": dominant_emotion,
+            "emotion_breakdown": emotion_counts,
         }
     except Exception as e:
         print(f"❌ Error: {e}")
         raise HTTPException(status_code=400, detail=str(e))
-
 @app.get("/sessions")
 def get_sessions(user_id: str):
     """Get all sessions for user"""

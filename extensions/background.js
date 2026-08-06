@@ -19,6 +19,20 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     return;
   }
 
+  if (request.action === "harmfulContentDetected") {
+    chrome.notifications.create({
+      type: "basic",
+      iconUrl: "images/icon128.png",
+      title: "⚠️ Harmful Content Detected",
+      message: request.reason || "A post in your feed may be harmful.",
+      priority: 2,
+    });
+
+    console.log("🔔 Notification shown:", request.reason);
+    sendResponse({ status: "notified" });
+    return;
+  }
+
   if (request.action === "setAuthUserId") {
     const { userId } = request;
 

@@ -3,7 +3,7 @@
   "name": "FeedGuard",
   "version": "1.0.0",
   "description": "AI-powered social media mental health protection",
-  "permissions": ["storage", "scripting"],
+  "permissions": ["storage", "scripting", "notifications"],
   "host_permissions": [
     "https://www.facebook.com/*",
     "https://m.facebook.com/*",

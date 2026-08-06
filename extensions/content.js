@@ -225,6 +225,18 @@ async function analyzePost(postElement) {
         harmfulContentCount: harmfulCount,
       });
 
+      // Trigger a real Chrome desktop notification so it's not missed
+      // even if the user scrolls past the inline badge.
+      const dominantEmotion = data.emotion?.dominant_emotion;
+      const reasonParts = [`${Math.round(data.score * 100)}% harmful`];
+      if (dominantEmotion)
+        reasonParts.push(`dominant emotion: ${dominantEmotion}`);
+
+      chrome.runtime.sendMessage({
+        action: "harmfulContentDetected",
+        reason: `Post flagged — ${reasonParts.join(", ")}`,
+      });
+
       // Persist stats to storage
       chrome.storage.local.set({
         feedguard_posts_analyzed: postsAnalyzed,

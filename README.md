@@ -1,6 +1,10 @@
-LICENSE
+## 📄 License
+
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
+
 Copyright © 2026 **Md. Mehadi Hasan**.
-This project is licensed under [CC BY-NC-SA 4.0](https://github.com/MehadiWritesCode/cgcp/blob/main/LICENSE).
+
+This project is licensed under the [GNU General Public License v3.0](./LICENSE).
 
 # 🛡️ FeedGuard
 
@@ -129,18 +133,18 @@ chrome://extensions/ → Enable Developer Mode → Load unpacked → select /ext
 
 This README is the quick-start. For deeper detail on any part of the project — database schema, API endpoints, ML model choices, extension internals, frontend internals, setup steps, and debugging notes — see the **[`/Z_DOCS`](./Z_DOCS)** folder.
 
-| Doc                                    | Covers                                                          |
-| -------------------------------------- | --------------------------------------------------------------- |
-| `Z_DOCS/README.md`                     | Index — where to start reading                                  |
-| `Z_DOCS/01-PROJECT-OVERVIEW.md`        | Big picture, how all 3 parts talk to each other, data flow      |
-| `Z_DOCS/02-DATABASE-SCHEMA.md`         | Full Supabase schema — every table, every column                |
-| `Z_DOCS/03-BACKEND-API.md`             | All backend endpoints, request/response shapes                  |
-| `Z_DOCS/04-BACKEND-FILES-EXPLAINED.md` | Every backend file explained (config, models, training scripts) |
-| `Z_DOCS/05-ML-MODELS.md`               | ML model choices, accuracy, what's built vs. still placeholder  |
-| `Z_DOCS/06-EXTENSION-EXPLAINED.md`     | Every extension file — how it talks to the backend              |
-| `Z_DOCS/07-FRONTEND-EXPLAINED.md`      | Every frontend file — pages, components, API bridge             |
-| `Z_DOCS/08-SETUP-GUIDE.md`             | Step-by-step: run the whole project locally                     |
-| `Z_DOCS/09-TROUBLESHOOTING.md`         | Common errors hit during development, and how to fix them       |
+| Doc                                 | Covers                                                          |
+| ----------------------------------- | --------------------------------------------------------------- |
+| `Z_DOCS/README.md`                  | Index — where to start reading                                  |
+| `Z_DOCS/PROJECT-OVERVIEW.md`        | Big picture, how all 3 parts talk to each other, data flow      |
+| `Z_DOCS/DATABASE-SCHEMA.md`         | Full Supabase schema — every table, every column                |
+| `Z_DOCS/BACKEND-API.md`             | All backend endpoints, request/response shapes                  |
+| `Z_DOCS/BACKEND-FILES-EXPLAINED.md` | Every backend file explained (config, models, training scripts) |
+| `Z_DOCS/ML-MODELS.md`               | ML model choices, accuracy, what's built vs. still placeholder  |
+| `Z_DOCS/EXTENSION-EXPLAINED.md`     | Every extension file — how it talks to the backend              |
+| `Z_DOCS/FRONTEND-EXPLAINED.md`      | Every frontend file — pages, components, API bridge             |
+| `Z_DOCS/SETUP-GUIDE.md`             | Step-by-step: run the whole project locally                     |
+| `Z_DOCS/TROUBLESHOOTING.md`         | Common errors hit during development, and how to fix them       |
 
 ---
 

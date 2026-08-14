@@ -1,0 +1,154 @@
+# 09 — Troubleshooting
+
+Common problems, why they happen, and how to fix them.
+
+---
+
+## "Missing SUPABASE_URL or SUPABASE_KEY in .env"
+
+**Cause:** `backend/database.py` checks for these two values on startup and refuses
+to run without them.
+
+**Fix:** Create a `.env` file inside `backend/` with your real Supabase project URL
+and key. See `08-SETUP-GUIDE.md` Step 2.
+
+---
+
+## Extension shows "No authenticated user found" in the console forever
+
+**Cause:** `content.js` needs a user ID saved in `chrome.storage.local` before it
+will start a session. This ID only gets saved after you log in on the dashboard
+(`localhost:3000`) — `app-injector.js` and `background.js` are the only things that
+write it there.
+
+**Fix:** Make sure you have signed in at `http://localhost:3000` in the **same
+Chrome browser profile** that has the extension loaded, *before* checking Facebook.
+
+---
+
+## Dashboard shows a yellow "FeedGuard extension not detected" banner
+
+**Cause:** `waitForFeedGuardData()` in `lib/api.ts` waits 2 seconds for
+`window.__feedguard_data__` to appear (set by `app-injector.js`). If the extension
+isn't installed, isn't enabled, or hasn't run on this page yet, this data never
+appears.
+
+**Fix:**
+- Confirm the extension is loaded and enabled at `chrome://extensions/`.
+- Confirm `manifest.json`'s `content_scripts` includes `localhost:3000` for
+  `app-injector.js` — it does by default.
+- This banner is not fatal — the dashboard still loads with whatever data already
+  exists in the database, it just won't reflect brand-new browsing until the
+  extension connects.
+
+---
+
+## Requests from the extension to the backend fail / CORS errors
+
+**Cause:** The backend must be running at `http://localhost:8000` for both the
+extension and the frontend to reach it. If it's not running, or running on a
+different port, every `fetch()` call in `content.js` and `lib/api.ts` will fail.
+
+**Fix:** Make sure `python main.py` is running and showing no errors, and that
+nothing else on your computer is already using port 8000.
+
+---
+
+## Some endpoints listed in `extensions/config.js` "don't exist"
+
+**Cause:** `config.js` lists `/analyze/emotion`, `/analyze/sentiment`,
+`/analyze/full`, and `/sessions/end` — but the real backend (`main.py`) only has
+`/analyze/clickbait` (which actually runs all 4 signals at once) and
+`/sessions/{session_id}/end` (note the `{session_id}` in the path).
+
+**Why it's not breaking anything today:** `content.js` doesn't actually read from
+`config.js` — it hardcodes the correct, real endpoint paths directly. So the app
+works fine as-is. This mismatch only matters if you try to build new features using
+`config.js` as your reference — use `03-BACKEND-API.md` instead, which reflects the
+real, working endpoints.
+
+---
+
+## Popup shows 0 posts analyzed / 0 harmful, even though the badge on Facebook shows numbers
+
+**Cause:** `popup.js` reads its numbers from a `chrome.storage.local` key called
+`"stats"`. But `content.js` actually saves its live counters under two different
+key names: `feedguard_posts_analyzed` and `feedguard_harmful_count`. These don't
+match, so the popup's saved numbers may stay at 0 even while the live badge count
+(handled separately through direct `updateStats` messages) works correctly.
+
+**Fix (if you want to patch this yourself):** Update `content.js` to also write to
+a `"stats"` object (`{ postsAnalyzed, harmfulContentCount }`), or update `popup.js`
+to read the two separate key names instead.
+
+---
+
+## Clicking "⚙️ Settings" in the popup does nothing
+
+**Cause:** `popup.js` calls `chrome.runtime.openOptionsPage()`, but `manifest.json`
+does not define an `options_page` (or `options_ui`), and there is no options page
+HTML file included in the project.
+
+**Fix:** Add an `options_page` entry to `manifest.json` pointing to a new HTML file,
+or change the button to open a specific URL instead (similar to how the Dashboard
+button opens `chrome.tabs.create({ url: "..." })`).
+
+---
+
+## Weekly report numbers look "off" or empty right after signing up
+
+**Cause:** `GET /report/weekly` only looks at the **last 7 sessions** and **last 100
+analyzed posts** — if you're a brand-new user with very little browsing history yet,
+these numbers will naturally be small or zero. This is expected, not a bug.
+
+---
+
+## Mood chart or screen time chart shows "No data yet"
+
+**Cause:** These charts only render once real data exists:
+- `MoodChart` needs entries in the `mood_tracking` table (there is currently no
+  built-in UI to log a mood — `saveMoodEntry()` exists in `lib/api.ts`, but no page
+  calls it yet, so mood data must currently be added manually, for example via the
+  Supabase Table Editor, or by building a small mood-logging form).
+- `ScreenTimeChart` needs at least one **ended** session (a session becomes "ended"
+  after you leave Facebook and `sendBeacon` successfully reaches
+  `/sessions/{id}/end`).
+
+---
+
+## Toxicity model takes a long time to respond on the very first request
+
+**Cause:** `models/toxicity.py` loads the `unitary/toxic-bert` model lazily on
+import. The very first time the backend starts (or the very first time it's used
+after starting), HuggingFace may need to download the model files from the
+internet, which can take 10–30 seconds. Every request after that is fast, since the
+model stays loaded in memory.
+
+**Fix:** Just wait for the first request/startup to finish. If you have no internet
+connection at all on first run, the model will fail to load, and `toxicity.py` will
+safely fall back to returning `0.0` for every score instead of crashing — you'll see
+a `❌ Failed to load toxic-bert` message in the terminal.
+
+---
+
+## Bangla (or mixed Bangla-English) posts get strange or inaccurate results
+
+**Cause:** All 3 AI models (`toxic-bert`, the clickbait model, and the emotion
+model) were trained only on **English** text. This is a documented, known
+limitation of the project — not something you did wrong.
+
+**Fix:** There isn't a quick fix within the current models — supporting Bangla
+would require either a multilingual pretrained model, or retraining the clickbait
+and emotion models on a labeled Bangla dataset.
+
+---
+
+## General debugging tips
+
+- **Backend:** watch the terminal running `python main.py` — every endpoint prints
+  clear `✅` (success) or `❌` (error) log lines.
+- **Extension:** open Chrome DevTools on the Facebook tab (`F12` → Console) — every
+  step of `content.js` logs what it's doing with emoji markers (`🛡️`, `👀`, `📍`,
+  `✅`, `❌`).
+- **Frontend:** open Chrome DevTools on the dashboard tab — `app/dashboard/page.tsx`
+  and `lib/api.ts` also log each fetch call and its result.

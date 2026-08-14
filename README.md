@@ -3,11 +3,48 @@ Copyright © 2026 **Md. Mehadi Hasan**.
 This project is licensed under [CC BY-NC-SA 4.0](https://github.com/MehadiWritesCode/cgcp/blob/main/LICENSE).
 
 # 🛡️ FeedGuard
+
 **AI-powered Chrome extension that protects your mental health on Facebook.**
 
 FeedGuard watches your Facebook feed in real time and flags clickbait, toxic, and emotionally manipulative content — then shows you a weekly report of what you've been exposed to.
 
 > University ML course project + portfolio piece.
+
+---
+
+## 📸 Screenshots
+
+**Login**
+
+![Login screen](./assets/login-page.png)
+
+**Dashboard**
+
+![Dashboard overview](./assets/dashboard.png)
+
+**Extension loaded in Chrome**
+
+![FeedGuard extension in chrome://extensions](./assets/extensions.png)
+
+**Extension scanning Facebook posts (browser console)**
+
+![Content script scanning posts in DevTools console](./assets/console.png)
+
+**A post being analyzed live (browser console)**
+
+![Post analysis log in DevTools console](./assets/console-analyze.png)
+
+**Backend server starting up (terminal)**
+
+![Backend terminal loading models and starting Uvicorn](./assets/terminal-output.png)
+
+**Backend analyzing posts (terminal)**
+
+![Backend terminal logging analyzed posts](./assets/terminal-analyze.png)
+
+**Dashboard after a session (Recent Sessions)**
+
+![Dashboard recent sessions after browsing](./assets/after-analyze.png)
 
 ---
 
@@ -28,16 +65,16 @@ FeedGuard watches your Facebook feed in real time and flags clickbait, toxic, an
 | Backend API       | Python + FastAPI                              |
 | ML Models         | HuggingFace Transformers, scikit-learn        |
 | Database + Auth   | Supabase (Postgres + Google OAuth)            |
-| Dashboard         | Next.js 14 + TypeScript + Tailwind + Recharts |
+| Dashboard         | Next.js 16 + TypeScript + Tailwind + Recharts |
 
 ---
 
 ## Project Structure
 
 ```
-feedguard/
+feed-guard-2.0/
 ├── backend/        → FastAPI server + ML models
-├── extension/       → Chrome extension (content script, popup, background)
+├── extensions/       → Chrome extension (content script, popup, background)
 └── frontend/        → Next.js dashboard
 ```
 
@@ -67,7 +104,7 @@ Runs at `http://localhost:3000`
 **3. Extension**
 
 ```
-chrome://extensions/ → Enable Developer Mode → Load unpacked → select /extension folder
+chrome://extensions/ → Enable Developer Mode → Load unpacked → select /extensions folder
 ```
 
 > ⚠️ Backend must be running _before_ you use the extension on Facebook, or requests will fail.
@@ -90,15 +127,20 @@ chrome://extensions/ → Enable Developer Mode → Load unpacked → select /ext
 
 ## Documentation
 
-This README is the quick-start. For deeper detail on any part of the project — database schema, API endpoints, ML model choices, debugging notes, decisions made along the way — see the **[`/z_docs`](./z_docs)** folder.
+This README is the quick-start. For deeper detail on any part of the project — database schema, API endpoints, ML model choices, extension internals, frontend internals, setup steps, and debugging notes — see the **[`/Z_DOCS`](./Z_DOCS)** folder.
 
-| Doc                         | Covers                                            |
-| --------------------------- | ------------------------------------------------- |
-| `z_docs/database.md`        | Full Supabase schema, tables, RLS policies        |
-| `z_docs/api.md`             | All backend endpoints, request/response shapes    |
-| `z_docs/ml-roadmap.md`      | ML model plan, what's built vs. still placeholder |
-| `z_docs/extension.md`       | How the Chrome extension talks to the backend     |
-| `z_docs/troubleshooting.md` | Common errors and fixes hit during development    |
+| Doc                                    | Covers                                                          |
+| -------------------------------------- | --------------------------------------------------------------- |
+| `Z_DOCS/README.md`                     | Index — where to start reading                                  |
+| `Z_DOCS/01-PROJECT-OVERVIEW.md`        | Big picture, how all 3 parts talk to each other, data flow      |
+| `Z_DOCS/02-DATABASE-SCHEMA.md`         | Full Supabase schema — every table, every column                |
+| `Z_DOCS/03-BACKEND-API.md`             | All backend endpoints, request/response shapes                  |
+| `Z_DOCS/04-BACKEND-FILES-EXPLAINED.md` | Every backend file explained (config, models, training scripts) |
+| `Z_DOCS/05-ML-MODELS.md`               | ML model choices, accuracy, what's built vs. still placeholder  |
+| `Z_DOCS/06-EXTENSION-EXPLAINED.md`     | Every extension file — how it talks to the backend              |
+| `Z_DOCS/07-FRONTEND-EXPLAINED.md`      | Every frontend file — pages, components, API bridge             |
+| `Z_DOCS/08-SETUP-GUIDE.md`             | Step-by-step: run the whole project locally                     |
+| `Z_DOCS/09-TROUBLESHOOTING.md`         | Common errors hit during development, and how to fix them       |
 
 ---
 

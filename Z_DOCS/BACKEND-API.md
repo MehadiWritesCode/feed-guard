@@ -1,0 +1,268 @@
+# 03 — Backend API Reference
+
+This is every endpoint in `backend/main.py`, explained simply. The backend runs at
+`http://localhost:8000` when started locally.
+
+All endpoints return JSON. There is no authentication check on the backend itself —
+the frontend gets the real logged-in user ID from Supabase Auth and passes it in
+(the backend trusts whatever `user_id` it is given). Keep this in mind if you ever
+deploy this publicly — see `09-TROUBLESHOOTING.md` for more on this.
+
+---
+
+## `GET /health`
+
+**Purpose:** Simple check to confirm the server is running.
+
+**Request:** No parameters needed.
+
+**Response:**
+```json
+{ "status": "ok", "models": "loaded" }
+```
+
+---
+
+## `POST /sessions/start`
+
+**Purpose:** Called when a user opens Facebook — creates a new browsing session.
+
+**Request (query parameter):**
+```
+POST /sessions/start?user_id=abc123
+```
+
+**What happens internally:**
+- A new random session ID (UUID) is generated.
+- A new row is created in the `sessions` table with `posts_analyzed: 0` and
+  `harmful_posts_count: 0`.
+
+**Response:**
+```json
+{ "session_id": "generated-uuid-here", "status": "started" }
+```
+
+---
+
+## `POST /analyze/clickbait`
+
+**Purpose:** Despite the name, this is the **main analysis endpoint** — it runs a
+post through *all 4* signals (toxicity, clickbait, emotion, sentiment), not just
+clickbait. The name is a little misleading; it's really "analyze post".
+
+**Request (JSON body):**
+```json
+{
+  "text": "the post's text",
+  "user_id": "abc123",
+  "session_id": "session-uuid"
+}
+```
+
+**What happens internally:**
+1. Runs the text through `toxicity.predict()`, `clickbait.predict()`, `emotion.predict()`.
+2. Feeds the emotion result into `sentiment.predict()`.
+3. Calculates a combined harmful score:
+   ```
+   harmful_score = (0.3 × clickbait_score) + (0.4 × toxicity_score) + (0.3 × negative_emotion_score)
+   is_harmful = harmful_score > 0.6
+   ```
+4. Saves a row into the `analyzed_posts` table (only the first 500 characters of the
+   post text are stored).
+
+**Response:**
+```json
+{
+  "score": 0.42,
+  "is_harmful": false,
+  "toxicity": { "toxic": 0.1, "...": "..." , "toxicity_score": 0.1 },
+  "clickbait": { "clickbait_score": 0.3 },
+  "emotion": { "sadness": 0.2, "...": "...", "dominant_emotion": "joy", "negative_emotion_score": 0.25 },
+  "sentiment": { "sentiment_label": "positive", "sentiment_score": 0.15 }
+}
+```
+
+**Required fields:** `user_id` and `session_id` are required — the request fails with
+a `400` error if either is missing.
+
+---
+
+## `GET /report/weekly`
+
+**Purpose:** Builds the weekly dashboard report — this is calculated fresh every time
+it's called, not read from a saved `weekly_reports` row.
+
+**Request (query parameter):**
+```
+GET /report/weekly?user_id=abc123
+```
+
+**What happens internally:**
+- Reads the user's last 7 sessions.
+- Reads the user's last 100 analyzed posts.
+- Counts how many were harmful.
+- Averages the screen time across sessions.
+- Averages the clickbait and toxicity scores across posts.
+- Finds the most common ("dominant") emotion across posts.
+- Reads the last 7 mood entries and compares the newest vs. oldest to decide if
+  mood is "improving", "declining", or "neutral".
+
+**Response:**
+```json
+{
+  "total_posts_analyzed": 42,
+  "harmful_content_detected": 5,
+  "average_screen_time": 34,
+  "addiction_risk": 0.12,
+  "echo_chamber_score": 0,
+  "mood_trend": "improving",
+  "sessions_count": 7,
+  "avg_clickbait_score": 0.21,
+  "avg_toxicity_score": 0.09,
+  "dominant_emotion": "joy",
+  "emotion_breakdown": { "joy": 20, "sadness": 8, "anger": 3 }
+}
+```
+
+> Note: `echo_chamber_score` is always `0` — this feature is planned but not built yet.
+
+---
+
+## `GET /sessions`
+
+**Purpose:** Gets a full list of all sessions for a user (used to draw the "Recent
+Sessions" list and the screen-time chart on the dashboard).
+
+**Request (query parameter):**
+```
+GET /sessions?user_id=abc123
+```
+
+**Response:**
+```json
+{ "sessions": [ { "id": "...", "start_time": "...", "posts_analyzed": 5, "...": "..." } ] }
+```
+
+---
+
+## `POST /sessions/{session_id}/end`
+
+**Purpose:** Called automatically when the user leaves Facebook (using the browser's
+`sendBeacon`, which works even if the tab is closing).
+
+**Request (JSON body):**
+```json
+{
+  "screen_time_minutes": 12,
+  "posts_analyzed": 8,
+  "harmful_posts_count": 1
+}
+```
+
+**What happens internally:** Updates the matching `sessions` row with `end_time`,
+`total_screen_time`, `posts_analyzed`, and `harmful_posts_count`.
+
+**Response:**
+```json
+{ "status": "ended" }
+```
+
+---
+
+## `GET /mood`
+
+**Purpose:** Fetches recent mood entries for a user.
+
+**Request (query parameters):**
+```
+GET /mood?user_id=abc123&days=7
+```
+`days` is optional and defaults to `7`.
+
+**Response:**
+```json
+{ "mood_entries": [ { "id": "...", "mood_score": 72, "date": "2026-08-10" } ] }
+```
+
+---
+
+## `POST /mood`
+
+**Purpose:** Saves a new mood entry (the user manually logs how they feel).
+
+**Request (JSON body):**
+```json
+{
+  "user_id": "abc123",
+  "mood_score": 72,
+  "content_exposure": "saw a lot of political posts today"
+}
+```
+
+**Validation:** `mood_score` must be a number between 0 and 100, or the request fails
+with a `400` error.
+
+**Response:**
+```json
+{ "status": "saved" }
+```
+
+---
+
+## `GET /settings`
+
+**Purpose:** Fetches a user's app settings. If the user has no settings yet, this
+endpoint automatically creates default settings for them.
+
+**Request (query parameter):**
+```
+GET /settings?user_id=abc123
+```
+
+**Default settings** (used if none exist yet):
+```json
+{
+  "auto_analyze": true,
+  "show_badges": true,
+  "min_confidence": 0.5,
+  "detox_mode": false
+}
+```
+
+---
+
+## `PUT /settings`
+
+**Purpose:** Updates a user's settings. If no settings row exists yet, one is created.
+
+**Request (JSON body):**
+```json
+{
+  "user_id": "abc123",
+  "show_badges": false,
+  "min_confidence": 0.7
+}
+```
+(Send only the fields you want to change, plus `user_id`.)
+
+**Response:**
+```json
+{ "status": "updated" }
+```
+
+---
+
+## Endpoints mentioned elsewhere but NOT implemented in the backend
+
+The extension's `config.js` file lists a few endpoint paths that **do not exist** in
+`main.py`. This is not a bug that breaks the app (they are simply never called by
+the current code), but it's worth knowing about if you extend the project:
+
+| Listed in `config.js` | Exists in `main.py`? |
+| ----------------------- | ----------------------- |
+| `/analyze/emotion`      | ❌ No — emotion is only returned as part of `/analyze/clickbait` |
+| `/analyze/sentiment`    | ❌ No — same as above, part of `/analyze/clickbait`               |
+| `/analyze/full`         | ❌ No — `/analyze/clickbait` already does the full analysis        |
+| `/sessions/end`         | ❌ No — the real path is `/sessions/{session_id}/end`               |
+
+See `09-TROUBLESHOOTING.md` for more about this mismatch.

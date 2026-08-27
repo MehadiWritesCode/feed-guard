@@ -11,7 +11,7 @@ import logging
 
 logging.basicConfig(level=logging.INFO)
 
-from models import toxicity, clickbait, emotion, sentiment
+from models import toxicity, clickbait, emotion, sentiment, fake_news
 
 load_dotenv()
 
@@ -60,7 +60,7 @@ def start_session(user_id: str = Query(...)):
 
 @app.post("/analyze/clickbait")
 async def analyze_clickbait(request: Request):
-    """Analyze post using all 4 models: toxicity, clickbait, emotion, sentiment.
+    """Analyze post using 5 models: toxicity, clickbait, emotion, sentiment, fake_news.
     content.js JSON body-তে { text, user_id, session_id } পাঠায় (POST),
     তাই এখানে raw body পড়ে parse করা হচ্ছে।
     """
@@ -79,11 +79,13 @@ async def analyze_clickbait(request: Request):
         cb = clickbait.predict(text)
         emo = emotion.predict(text)
         sent = sentiment.predict(emo)
+        fn = fake_news.predict(text)  # computed fresh each time, not stored in DB
 
         harmful_score = (
-            0.3 * cb["clickbait_score"]
-            + 0.4 * tox["toxicity_score"]
-            + 0.3 * emo["negative_emotion_score"]
+            0.25 * cb["clickbait_score"]
+            + 0.35 * tox["toxicity_score"]
+            + 0.2 * emo["negative_emotion_score"]
+            + 0.2 * fn["fake_news_score"]
         )
         is_harmful = harmful_score > 0.6
 
@@ -101,7 +103,8 @@ async def analyze_clickbait(request: Request):
         }).execute()
 
         print(f"📊 Analyzed — clickbait={cb['clickbait_score']}, toxicity={tox['toxicity_score']}, "
-              f"emotion={emo['dominant_emotion']}, sentiment={sent['sentiment_label']}, harmful={is_harmful}")
+              f"emotion={emo['dominant_emotion']}, sentiment={sent['sentiment_label']}, "
+              f"fake_news={fn['fake_news_score']}, harmful={is_harmful}")
 
         return {
             "score": harmful_score,
@@ -110,6 +113,7 @@ async def analyze_clickbait(request: Request):
             "clickbait": cb,
             "emotion": emo,
             "sentiment": sent,
+            "fake_news": fn,
         }
     except HTTPException:
         raise

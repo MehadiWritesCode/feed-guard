@@ -16,3 +16,4 @@ frontend/.next/
 
 backend/data
 
+backend/models/*.pkl

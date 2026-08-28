@@ -102,9 +102,10 @@ async def analyze_clickbait(request: Request):
             "created_at": datetime.now(timezone.utc).isoformat()
         }).execute()
 
-        print(f"📊 Analyzed — clickbait={cb['clickbait_score']}, toxicity={tox['toxicity_score']}, "
+        preview = text.strip().replace("\n", " ")[:60]
+        print(f"📊 \"{preview}...\" — clickbait={cb['clickbait_score']}, toxicity={tox['toxicity_score']}, "
               f"emotion={emo['dominant_emotion']}, sentiment={sent['sentiment_label']}, "
-              f"fake_news={fn['fake_news_score']}, harmful={is_harmful}")
+              f"fake_news={fn['fake_news_score']} (lang={fn.get('lang', '-')}), harmful={is_harmful}")
 
         return {
             "score": harmful_score,

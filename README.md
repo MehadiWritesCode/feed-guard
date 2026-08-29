@@ -8,9 +8,11 @@ This project is licensed under the [GNU General Public License v3.0](./LICENSE).
 
 # 🛡️ FeedGuard
 
-**AI-powered Chrome extension that protects your mental health on Facebook.**
+**An AI-powered Chrome extension that protects your mental health on Facebook.**
 
-FeedGuard watches your Facebook feed in real time and flags clickbait, toxic, and emotionally manipulative content — then shows you a weekly report of what you've been exposed to.
+FeedGuard watches your Facebook feed in real time. It checks each post for clickbait, toxic language, fake news, and negative emotion. If a post looks harmful, it shows a warning badge right on the post. Every week, you get a report of what you have seen.
+
+FeedGuard works in **both English and Bangla**.
 
 > University ML course project + portfolio piece.
 
@@ -55,9 +57,26 @@ FeedGuard watches your Facebook feed in real time and flags clickbait, toxic, an
 ## What It Does
 
 - 🔍 Scans posts as you scroll Facebook
-- ⚠️ Flags harmful content (clickbait, toxicity, manipulation) with an in-feed warning badge
+- ⚠️ Flags harmful content (clickbait, toxicity, fake news, negative emotion) with a warning badge, right inside the feed
+- 🌐 Works in **English and Bangla** — the backend detects the language of each post and picks the right model automatically
 - 📊 Weekly dashboard: posts analyzed, harmful content count, screen time, mood trend
 - 🔐 Sign in with Google — your data stays tied to your account, not a random anonymous ID
+
+---
+
+## How FeedGuard Decides If a Post Is Harmful
+
+Every post is checked by **5 signals**:
+
+| Signal    | What it checks                                                                              |
+| --------- | ------------------------------------------------------------------------------------------- |
+| Toxicity  | Hateful, insulting, or threatening language                                                 |
+| Clickbait | A sensational headline made to trick you into clicking                                      |
+| Emotion   | The main feeling in the post (joy, sadness, anger, fear, love, surprise)                    |
+| Sentiment | Overall positive, negative, or neutral tone (calculated from Emotion, not a separate model) |
+| Fake News | How likely the post is to be false or misleading information                                |
+
+Each of these has its own model for English and its own model for Bangla, except Sentiment, which is just math on top of the Emotion result. See [`Z_DOCS/ML-MODELS.md`](./Z_DOCS/ML-MODELS.md) for the full detail on every model.
 
 ---
 
@@ -76,9 +95,9 @@ FeedGuard watches your Facebook feed in real time and flags clickbait, toxic, an
 ## Project Structure
 
 ```
-feed-guard-2.0/
-├── backend/        → FastAPI server + ML models
-├── extensions/       → Chrome extension (content script, popup, background)
+feed-guard-1.0.0/
+├── backend/        → FastAPI server + ML models (English + Bangla)
+├── extensions/      → Chrome extension (content script, popup, background)
 └── frontend/        → Next.js dashboard
 ```
 
@@ -117,15 +136,17 @@ chrome://extensions/ → Enable Developer Mode → Load unpacked → select /ext
 
 ## Current Status
 
-| Feature                         | Status         |
-| ------------------------------- | -------------- |
-| Google Sign-In                  | ✅ Working     |
-| Extension detects & sends posts | ✅ Working     |
-| Session tracking & dashboard    | ✅ Working     |
-| Toxicity detection (real ML)    | ✅ Working     |
-| Clickbait detection (real ML)   | 🚧 In progress |
-| Emotion detection (real ML)     | 🚧 In progress |
-| Political bias / echo chamber   | 🕒 Planned     |
+| Feature                                | Status                                    |
+| -------------------------------------- | ----------------------------------------- |
+| Google Sign-In                         | ✅ Working                                |
+| Extension detects & sends posts        | ✅ Working                                |
+| Session tracking & dashboard           | ✅ Working                                |
+| Toxicity detection (English + Bangla)  | ✅ Working                                |
+| Clickbait detection (English + Bangla) | ✅ Working                                |
+| Emotion detection (English + Bangla)   | ✅ Working                                |
+| Fake news detection (English + Bangla) | ✅ Working                                |
+| Scam detection                         | 🚧 In progress (training in Google Colab) |
+| Political bias / echo chamber          | 🕒 Planned                                |
 
 ---
 
@@ -133,25 +154,25 @@ chrome://extensions/ → Enable Developer Mode → Load unpacked → select /ext
 
 This README is the quick-start. For deeper detail on any part of the project — database schema, API endpoints, ML model choices, extension internals, frontend internals, setup steps, and debugging notes — see the **[`/Z_DOCS`](./Z_DOCS)** folder.
 
-| Doc                                 | Covers                                                          |
-| ----------------------------------- | --------------------------------------------------------------- |
-| `Z_DOCS/README.md`                  | Index — where to start reading                                  |
-| `Z_DOCS/PROJECT-OVERVIEW.md`        | Big picture, how all 3 parts talk to each other, data flow      |
-| `Z_DOCS/DATABASE-SCHEMA.md`         | Full Supabase schema — every table, every column                |
-| `Z_DOCS/BACKEND-API.md`             | All backend endpoints, request/response shapes                  |
-| `Z_DOCS/BACKEND-FILES-EXPLAINED.md` | Every backend file explained (config, models, training scripts) |
-| `Z_DOCS/ML-MODELS.md`               | ML model choices, accuracy, what's built vs. still placeholder  |
-| `Z_DOCS/EXTENSION-EXPLAINED.md`     | Every extension file — how it talks to the backend              |
-| `Z_DOCS/FRONTEND-EXPLAINED.md`      | Every frontend file — pages, components, API bridge             |
-| `Z_DOCS/SETUP-GUIDE.md`             | Step-by-step: run the whole project locally                     |
-| `Z_DOCS/TROUBLESHOOTING.md`         | Common errors hit during development, and how to fix them       |
+| Doc                                 | Covers                                                                           |
+| ----------------------------------- | -------------------------------------------------------------------------------- |
+| `Z_DOCS/PROJECT-OVERVIEW.md`        | Big picture, how all 3 parts talk to each other, data flow                       |
+| `Z_DOCS/DATABASE-SCHEMA.md`         | Full Supabase schema — every table, every column                                 |
+| `Z_DOCS/BACKEND-API.md`             | All backend endpoints, request/response shapes                                   |
+| `Z_DOCS/BACKEND-FILES-EXPLAINED.md` | Every backend file explained (config, models, training scripts)                  |
+| `Z_DOCS/ML-MODELS.md`               | ML model choices, accuracy, English + Bangla, what's built vs. still in progress |
+| `Z_DOCS/EXTENSION-EXPLAINED.md`     | Every extension file — how it talks to the backend                               |
+| `Z_DOCS/FRONTEND-EXPLAINED.md`      | Every frontend file — pages, components, API bridge                              |
+| `Z_DOCS/SETUP-GUIDE.md`             | Step-by-step: run the whole project locally, train every model                   |
+| `Z_DOCS/TROUBLESHOOTING.md`         | Common errors hit during development, and how to fix them                        |
 
 ---
 
 ## Notes
 
-- This is a solo student project — no paid APIs, no GPU. All ML runs on CPU with free/open-source models.
-- Currently English-only; Bangla text in posts is a known limitation.
+- This is a solo student project — no paid APIs, no GPU. All models run on CPU with free/open-source tools.
+- Both English and Bangla posts are supported. The backend checks the script of the text and picks the right model on its own.
+- Scam detection is being trained as a 5th self-trained signal — see the "Current Status" table above.
 
 ---
 

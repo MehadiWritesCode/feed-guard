@@ -1,4 +1,4 @@
-# 09 — Troubleshooting
+# Troubleshooting
 
 Common problems, why they happen, and how to fix them.
 
@@ -10,7 +10,32 @@ Common problems, why they happen, and how to fix them.
 to run without them.
 
 **Fix:** Create a `.env` file inside `backend/` with your real Supabase project URL
-and key. See `08-SETUP-GUIDE.md` Step 2.
+and key. See `SETUP-GUIDE.md` Step 2.
+
+---
+
+## A model silently returns 0.0 for every post, in one language only
+
+**Cause:** Every model wrapper (`toxicity.py`, `clickbait.py`, `emotion.py`,
+`fake_news.py`) catches its own loading errors and quietly falls back to a `0.0`
+score instead of crashing the server. This is good for uptime, but it means a
+missing `.pkl` file for one language doesn't show up as an obvious error while the
+app is running — you have to check the terminal log at startup.
+
+**Most common reason this happens:** `.pkl` files are gitignored
+(`backend/models/*.pkl`). If this project was given to you as a **zip export**
+instead of a real `git clone`, some `.pkl` files may simply not have been included,
+even though the training scripts that would produce them ran successfully at some
+point.
+
+**Fix:**
+
+1. Look at the terminal output when `python main.py` starts — every model prints
+   `✅ ... loaded` or `❌ Failed to load ...`. Find the one that failed.
+2. Check `backend/models/` and confirm the exact `.pkl` file(s) that model expects
+   are actually there (see the file list at the top of `BACKEND-FILES-EXPLAINED.md`).
+3. If missing, either copy them in from wherever the original training was done, or
+   re-run the matching `train_*.py` script (see the table in `SETUP-GUIDE.md`).
 
 ---
 
@@ -22,7 +47,7 @@ will start a session. This ID only gets saved after you log in on the dashboard
 write it there.
 
 **Fix:** Make sure you have signed in at `http://localhost:3000` in the **same
-Chrome browser profile** that has the extension loaded, *before* checking Facebook.
+Chrome browser profile** that has the extension loaded, _before_ checking Facebook.
 
 ---
 
@@ -34,6 +59,7 @@ isn't installed, isn't enabled, or hasn't run on this page yet, this data never
 appears.
 
 **Fix:**
+
 - Confirm the extension is loaded and enabled at `chrome://extensions/`.
 - Confirm `manifest.json`'s `content_scripts` includes `localhost:3000` for
   `app-injector.js` — it does by default.
@@ -58,13 +84,13 @@ nothing else on your computer is already using port 8000.
 
 **Cause:** `config.js` lists `/analyze/emotion`, `/analyze/sentiment`,
 `/analyze/full`, and `/sessions/end` — but the real backend (`main.py`) only has
-`/analyze/clickbait` (which actually runs all 4 signals at once) and
+`/analyze/clickbait` (which actually runs all 5 signals at once) and
 `/sessions/{session_id}/end` (note the `{session_id}` in the path).
 
 **Why it's not breaking anything today:** `content.js` doesn't actually read from
 `config.js` — it hardcodes the correct, real endpoint paths directly. So the app
 works fine as-is. This mismatch only matters if you try to build new features using
-`config.js` as your reference — use `03-BACKEND-API.md` instead, which reflects the
+`config.js` as your reference — use `BACKEND-API.md` instead, which reflects the
 real, working endpoints.
 
 ---
@@ -106,6 +132,7 @@ these numbers will naturally be small or zero. This is expected, not a bug.
 ## Mood chart or screen time chart shows "No data yet"
 
 **Cause:** These charts only render once real data exists:
+
 - `MoodChart` needs entries in the `mood_tracking` table (there is currently no
   built-in UI to log a mood — `saveMoodEntry()` exists in `lib/api.ts`, but no page
   calls it yet, so mood data must currently be added manually, for example via the
@@ -122,7 +149,8 @@ these numbers will naturally be small or zero. This is expected, not a bug.
 import. The very first time the backend starts (or the very first time it's used
 after starting), HuggingFace may need to download the model files from the
 internet, which can take 10–30 seconds. Every request after that is fast, since the
-model stays loaded in memory.
+model stays loaded in memory. This only applies to the **English** toxicity model —
+the Bangla toxicity model loads instantly from its local `.pkl` file.
 
 **Fix:** Just wait for the first request/startup to finish. If you have no internet
 connection at all on first run, the model will fail to load, and `toxicity.py` will
@@ -131,22 +159,27 @@ a `❌ Failed to load toxic-bert` message in the terminal.
 
 ---
 
-## Bangla (or mixed Bangla-English) posts get strange or inaccurate results
+## Backend crashes or behaves oddly for Bangla toxicity when run from an unusual working directory
 
-**Cause:** All 3 AI models (`toxic-bert`, the clickbait model, and the emotion
-model) were trained only on **English** text. This is a documented, known
-limitation of the project — not something you did wrong.
+**Cause:** Unlike `clickbait.py`, `emotion.py`, and `fake_news.py` (which all build
+an absolute path to their `.pkl` files using
+`os.path.join(os.path.dirname(__file__), ...)`), `toxicity.py` loads its Bangla
+files using a hardcoded relative path (`"models/toxicity_model_bn.pkl"`). This only
+resolves correctly if the server process was started from inside the `backend/`
+folder.
 
-**Fix:** There isn't a quick fix within the current models — supporting Bangla
-would require either a multilingual pretrained model, or retraining the clickbait
-and emotion models on a labeled Bangla dataset.
+**Fix:** Always run `python main.py` from inside `backend/` (as the setup guide
+already tells you to). If you need to run it from elsewhere (e.g. a process
+manager, a different working directory), update `toxicity.py` to use the same
+`os.path.dirname(__file__)` pattern as the other model files.
 
 ---
 
 ## General debugging tips
 
 - **Backend:** watch the terminal running `python main.py` — every endpoint prints
-  clear `✅` (success) or `❌` (error) log lines.
+  clear `✅` (success) or `❌` (error) log lines, and every model prints whether it
+  loaded successfully for each language at startup.
 - **Extension:** open Chrome DevTools on the Facebook tab (`F12` → Console) — every
   step of `content.js` logs what it's doing with emoji markers (`🛡️`, `👀`, `📍`,
   `✅`, `❌`).

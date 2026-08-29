@@ -1,4 +1,4 @@
-# 07 — Frontend (Dashboard) Explained
+# Frontend (Dashboard) Explained
 
 This doc walks through the important files inside `/frontend`, one by one, in simple
 English. This is the Next.js website — the login page and the dashboard.

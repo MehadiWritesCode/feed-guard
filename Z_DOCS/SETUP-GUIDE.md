@@ -1,4 +1,4 @@
-# 08 — Setup Guide (Run It Locally)
+# Setup Guide (Run It Locally)
 
 This is a step-by-step guide to get all 3 parts of FeedGuard running on your own
 computer. Do the steps **in this order** — the backend must be ready before the
@@ -20,7 +20,7 @@ extension will work.
 
 1. Create a free project at [supabase.com](https://supabase.com).
 2. In your Supabase project, create the 6 tables described in
-   `02-DATABASE-SCHEMA.md` (`users`, `sessions`, `analyzed_posts`, `mood_tracking`,
+   `DATABASE-SCHEMA.md` (`users`, `sessions`, `analyzed_posts`, `mood_tracking`,
    `user_settings`, `weekly_reports`). You can do this using the Supabase Table
    Editor, or by writing your own SQL migration.
 3. Enable **Google OAuth** under Authentication → Providers, and follow Supabase's
@@ -59,17 +59,27 @@ API_HOST=0.0.0.0
 ```
 
 **(Optional, only if you want to retrain the AI models yourself)** — the trained
-`.pkl` model files are already included in `backend/models/`, so you can skip this.
-If you do want to retrain:
+`.pkl` model files should already be in `backend/models/` if you cloned the real
+repo (not a zip export — see the warning in `BACKEND-FILES-EXPLAINED.md` about
+`.pkl` files being gitignored). If they're all there, skip straight to
+**Start the server** below.
 
-```bash
-# For the clickbait model, first download the CSV from Kaggle
-# (see the link inside train_clickbait.py) and place it at backend/data/clickbait_data.csv
-python train_clickbait.py
+If you do want to retrain any model, here is every training script and what it
+needs:
 
-# For the emotion model, no manual download needed — it fetches the dataset automatically
-python train_emotion.py
-```
+| Script                  | Needs                                                                                     | Run with                       |
+| ----------------------- | ----------------------------------------------------------------------------------------- | ------------------------------ |
+| `train_clickbait.py`    | `data/clickbait_data.csv` (download link is inside the script — Kaggle Clickbait Dataset) | `python train_clickbait.py`    |
+| `train_clickbait_bn.py` | Bangla clickbait dataset in `data/`                                                       | `python train_clickbait_bn.py` |
+| `train_emotion.py`      | Nothing manual — downloads `dair-ai/emotion` automatically                                | `python train_emotion.py`      |
+| `train_emotion_bn.py`   | Bangla emotion dataset in `data/`                                                         | `python train_emotion_bn.py`   |
+| `train_toxicity_bn.py`  | `data/bengali_hate_speech.csv` (Kaggle, link inside the script)                           | `python train_toxicity_bn.py`  |
+| `train_fake_news_en.py` | `data/english/WELFake_Dataset.csv` (link inside the script)                               | `python train_fake_news_en.py` |
+| `train_fake_news_bn.py` | Bangla fake news dataset in `data/`                                                       | `python train_fake_news_bn.py` |
+
+Each script tells you exactly what file it's missing and where to put it, if you run
+it without the right data in place. All 7 write straight into `backend/models/` —
+no manual moving of files needed.
 
 Start the server:
 
@@ -79,12 +89,21 @@ python main.py
 
 You should see it running at `http://localhost:8000`. Test it by opening
 `http://localhost:8000/health` in your browser — you should see:
+
 ```json
 { "status": "ok", "models": "loaded" }
 ```
 
-> The first time you start the server, the toxicity model (`unitary/toxic-bert`)
-> will download from HuggingFace — this can take 10–30 seconds and needs internet.
+> The first time you start the server, the English toxicity model
+> (`unitary/toxic-bert`) will download from HuggingFace — this can take 10–30
+> seconds and needs internet. The Bangla toxicity model, and every other model,
+> loads instantly from its local `.pkl` file (no internet needed for those).
+
+**Quick check that both languages are working:** watch the terminal on startup for
+lines like `✅ Bangla clickbait model loaded`, `✅ English emotion model loaded`,
+etc. If any of these print a `❌ Failed to load ...` line instead, that specific
+model will silently return `0.0` for every prediction rather than crashing the
+server — see `TROUBLESHOOTING.md`.
 
 ---
 
@@ -132,9 +151,9 @@ in with Google to confirm Supabase auth is working before moving on.
    go to `http://localhost:3000` and sign in with Google.
 2. Once you land on `/dashboard`, your login is now shared with the extension
    automatically (via `app-injector.js`).
-3. Go to `facebook.com` (a real, logged-in Facebook account) and scroll your feed.
-   Open the browser console (F12 → Console tab) to watch FeedGuard's log messages
-   (`🛡️`, `✅`, `📊` emojis mark its activity).
+3. Go to `facebook.com` (a real, logged-in Facebook account) and scroll your feed —
+   English or Bangla posts both work. Open the browser console (F12 → Console tab)
+   to watch FeedGuard's log messages (`🛡️`, `✅`, `📊` emojis mark its activity).
 4. Go back to `http://localhost:3000/dashboard` and refresh — you should start
    seeing session data and post stats appear.
 
@@ -142,8 +161,8 @@ in with Google to confirm Supabase auth is working before moving on.
 
 ## Order matters — why
 
-| If you skip this... | This happens |
-| ---------------------- | ---------------- |
-| Starting the backend first | The extension's requests to `localhost:8000` will fail (connection refused) |
+| If you skip this...                                  | This happens                                                                                  |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Starting the backend first                           | The extension's requests to `localhost:8000` will fail (connection refused)                   |
 | Signing in on the dashboard before visiting Facebook | The extension has no user ID yet, so `content.js` will keep polling and never start a session |
-| Setting up Supabase tables first | The backend will crash or return errors on every database call |
+| Setting up Supabase tables first                     | The backend will crash or return errors on every database call                                |

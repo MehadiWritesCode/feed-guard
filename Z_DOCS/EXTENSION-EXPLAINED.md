@@ -1,4 +1,4 @@
-# 06 — Chrome Extension Explained
+# Chrome Extension Explained
 
 This doc walks through **every file** inside `/extensions`, one by one, in simple
 English. This is the Chrome extension — the part that actually runs on facebook.com.
@@ -29,14 +29,14 @@ what the extension is called, what permissions it needs, and which script runs w
 
 **Key parts explained:**
 
-| Setting | What it means |
-| -------- | ---------------- |
-| `manifest_version: 3` | Uses Manifest V3, the current Chrome extension standard |
-| `permissions: ["storage", "scripting", "notifications"]` | Extension can save data locally, run scripts, and show desktop notifications |
-| `host_permissions` | The extension is allowed to talk to `facebook.com`, `m.facebook.com`, `localhost:8000` (backend), and `localhost:3000` (dashboard) |
-| `content_scripts` | Defines which JS file auto-runs on which website: `app-injector.js` runs on the dashboard (`localhost:3000`), `content.js` runs on Facebook |
-| `background: service_worker` | `background.js` runs in the background the whole time the browser is open |
-| `action.default_popup` | Clicking the extension icon opens `popup/popup.html` |
+| Setting                                                  | What it means                                                                                                                               |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `manifest_version: 3`                                    | Uses Manifest V3, the current Chrome extension standard                                                                                     |
+| `permissions: ["storage", "scripting", "notifications"]` | Extension can save data locally, run scripts, and show desktop notifications                                                                |
+| `host_permissions`                                       | The extension is allowed to talk to `facebook.com`, `m.facebook.com`, `localhost:8000` (backend), and `localhost:3000` (dashboard)          |
+| `content_scripts`                                        | Defines which JS file auto-runs on which website: `app-injector.js` runs on the dashboard (`localhost:3000`), `content.js` runs on Facebook |
+| `background: service_worker`                             | `background.js` runs in the background the whole time the browser is open                                                                   |
+| `action.default_popup`                                   | Clicking the extension icon opens `popup/popup.html`                                                                                        |
 
 ---
 
@@ -46,6 +46,7 @@ what the extension is called, what permissions it needs, and which script runs w
 and default preferences, so they aren't hardcoded in multiple files.
 
 **What it contains:**
+
 - `API_BASE_URL` — `http://localhost:8000`
 - `ENDPOINTS` — a list of API paths the extension might call
 - `SETTINGS` — default values for `auto_analyze`, `show_badges`, `min_confidence`,
@@ -69,12 +70,12 @@ messages from `content.js` and `app-injector.js` and reacts to them.
 
 **What it listens for (`chrome.runtime.onMessage`):**
 
-| Message `action` | What it does |
-| ------------------- | ---------------- |
-| `updateStats` | Updates the small number badge on the extension's toolbar icon, and colors it red if harmful content was found, green if not |
-| `harmfulContentDetected` | Shows a Chrome desktop notification with the reason a post was flagged |
-| `setAuthUserId` | Saves the logged-in user's ID into `chrome.storage.local` so `content.js` can use it later |
-| `clearAuthUserId` | Removes the saved user ID and session ID (used on logout) |
+| Message `action`         | What it does                                                                                                                 |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| `updateStats`            | Updates the small number badge on the extension's toolbar icon, and colors it red if harmful content was found, green if not |
+| `harmfulContentDetected` | Shows a Chrome desktop notification with the reason a post was flagged                                                       |
+| `setAuthUserId`          | Saves the logged-in user's ID into `chrome.storage.local` so `content.js` can use it later                                   |
+| `clearAuthUserId`        | Removes the saved user ID and session ID (used on logout)                                                                    |
 
 This is the "glue" that lets the dashboard website (through `app-injector.js`) tell
 the Facebook content script (`content.js`) who the logged-in user is, and lets
@@ -147,6 +148,7 @@ directly). So instead, the dashboard page sends the user ID using
 `window.postMessage`, and this script listens for it.
 
 **What it does:**
+
 1. Sends a message asking the dashboard page "please tell me who is logged in"
    (`REQUEST_AUTH_USER_ID`).
 2. Listens for the dashboard's reply (`AUTH_USER_ID` message) and forwards that user
@@ -177,6 +179,7 @@ content count), two buttons (Dashboard, Settings), and a status line.
 fixed 320px width popup window.
 
 **`popup.js`** — 3 jobs:
+
 1. On open, reads saved stats from `chrome.storage.local` (under the key `"stats"`)
    and fills in the numbers.
 2. "📊 Dashboard" button → opens `http://localhost:3000/dashboard` in a new tab.

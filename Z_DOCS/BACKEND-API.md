@@ -6,7 +6,7 @@ This is every endpoint in `backend/main.py`, explained simply. The backend runs 
 All endpoints return JSON. There is no authentication check on the backend itself —
 the frontend gets the real logged-in user ID from Supabase Auth and passes it in
 (the backend trusts whatever `user_id` it is given). Keep this in mind if you ever
-deploy this publicly — see `09-TROUBLESHOOTING.md` for more on this.
+deploy this publicly — see `TROUBLESHOOTING.md` for more on this.
 
 ---
 
@@ -17,6 +17,7 @@ deploy this publicly — see `09-TROUBLESHOOTING.md` for more on this.
 **Request:** No parameters needed.
 
 **Response:**
+
 ```json
 { "status": "ok", "models": "loaded" }
 ```
@@ -28,16 +29,19 @@ deploy this publicly — see `09-TROUBLESHOOTING.md` for more on this.
 **Purpose:** Called when a user opens Facebook — creates a new browsing session.
 
 **Request (query parameter):**
+
 ```
 POST /sessions/start?user_id=abc123
 ```
 
 **What happens internally:**
+
 - A new random session ID (UUID) is generated.
 - A new row is created in the `sessions` table with `posts_analyzed: 0` and
   `harmful_posts_count: 0`.
 
 **Response:**
+
 ```json
 { "session_id": "generated-uuid-here", "status": "started" }
 ```
@@ -47,10 +51,14 @@ POST /sessions/start?user_id=abc123
 ## `POST /analyze/clickbait`
 
 **Purpose:** Despite the name, this is the **main analysis endpoint** — it runs a
-post through *all 4* signals (toxicity, clickbait, emotion, sentiment), not just
-clickbait. The name is a little misleading; it's really "analyze post".
+post through _all 5_ signals (toxicity, clickbait, emotion, sentiment, fake news),
+not just clickbait. The name is a little misleading; it's really "analyze post".
+This one endpoint handles **both English and Bangla** posts — each model checks the
+script of the text internally and routes to the right language version on its own.
+The extension does not need to tell the backend what language the post is in.
 
 **Request (JSON body):**
+
 ```json
 {
   "text": "the post's text",
@@ -60,30 +68,47 @@ clickbait. The name is a little misleading; it's really "analyze post".
 ```
 
 **What happens internally:**
-1. Runs the text through `toxicity.predict()`, `clickbait.predict()`, `emotion.predict()`.
+
+1. Runs the text through `toxicity.predict()`, `clickbait.predict()`,
+   `emotion.predict()`, and `fake_news.predict()`.
 2. Feeds the emotion result into `sentiment.predict()`.
 3. Calculates a combined harmful score:
    ```
-   harmful_score = (0.3 × clickbait_score) + (0.4 × toxicity_score) + (0.3 × negative_emotion_score)
+   harmful_score = (0.25 × clickbait_score) + (0.35 × toxicity_score)
+                 + (0.2 × negative_emotion_score) + (0.2 × fake_news_score)
    is_harmful = harmful_score > 0.6
    ```
 4. Saves a row into the `analyzed_posts` table (only the first 500 characters of the
-   post text are stored).
+   post text are stored). **The fake news score is used in the formula above but is
+   NOT saved to this table** — it's recalculated fresh on every request, on purpose
+   (see `fn = fake_news.predict(text)  # computed fresh each time, not stored in DB`
+   in `main.py`).
 
 **Response:**
+
 ```json
 {
   "score": 0.42,
   "is_harmful": false,
-  "toxicity": { "toxic": 0.1, "...": "..." , "toxicity_score": 0.1 },
+  "toxicity": { "toxic": 0.1, "...": "...", "toxicity_score": 0.1 },
   "clickbait": { "clickbait_score": 0.3 },
-  "emotion": { "sadness": 0.2, "...": "...", "dominant_emotion": "joy", "negative_emotion_score": 0.25 },
-  "sentiment": { "sentiment_label": "positive", "sentiment_score": 0.15 }
+  "emotion": {
+    "sadness": 0.2,
+    "...": "...",
+    "dominant_emotion": "joy",
+    "negative_emotion_score": 0.25
+  },
+  "sentiment": { "sentiment_label": "positive", "sentiment_score": 0.15 },
+  "fake_news": { "fake_news_score": 0.12, "lang": "en" }
 }
 ```
 
 **Required fields:** `user_id` and `session_id` are required — the request fails with
 a `400` error if either is missing.
+
+**Note on `fake_news`:** if the post is too short to score reliably (fewer than ~15
+words for English), you'll get back `{ "fake_news_score": 0.0, "note": "too_short_for_analysis" }`
+instead of a real score — this is expected behavior, not a bug.
 
 ---
 
@@ -93,11 +118,13 @@ a `400` error if either is missing.
 it's called, not read from a saved `weekly_reports` row.
 
 **Request (query parameter):**
+
 ```
 GET /report/weekly?user_id=abc123
 ```
 
 **What happens internally:**
+
 - Reads the user's last 7 sessions.
 - Reads the user's last 100 analyzed posts.
 - Counts how many were harmful.
@@ -108,6 +135,7 @@ GET /report/weekly?user_id=abc123
   mood is "improving", "declining", or "neutral".
 
 **Response:**
+
 ```json
 {
   "total_posts_analyzed": 42,
@@ -124,7 +152,9 @@ GET /report/weekly?user_id=abc123
 }
 ```
 
-> Note: `echo_chamber_score` is always `0` — this feature is planned but not built yet.
+> Note: `echo_chamber_score` is always `0` — this feature is planned but not built
+> yet. Also note this report does not include a fake-news average, since fake_news
+> scores are never stored in `analyzed_posts` in the first place.
 
 ---
 
@@ -134,13 +164,19 @@ GET /report/weekly?user_id=abc123
 Sessions" list and the screen-time chart on the dashboard).
 
 **Request (query parameter):**
+
 ```
 GET /sessions?user_id=abc123
 ```
 
 **Response:**
+
 ```json
-{ "sessions": [ { "id": "...", "start_time": "...", "posts_analyzed": 5, "...": "..." } ] }
+{
+  "sessions": [
+    { "id": "...", "start_time": "...", "posts_analyzed": 5, "...": "..." }
+  ]
+}
 ```
 
 ---
@@ -151,6 +187,7 @@ GET /sessions?user_id=abc123
 `sendBeacon`, which works even if the tab is closing).
 
 **Request (JSON body):**
+
 ```json
 {
   "screen_time_minutes": 12,
@@ -163,6 +200,7 @@ GET /sessions?user_id=abc123
 `total_screen_time`, `posts_analyzed`, and `harmful_posts_count`.
 
 **Response:**
+
 ```json
 { "status": "ended" }
 ```
@@ -174,14 +212,17 @@ GET /sessions?user_id=abc123
 **Purpose:** Fetches recent mood entries for a user.
 
 **Request (query parameters):**
+
 ```
 GET /mood?user_id=abc123&days=7
 ```
+
 `days` is optional and defaults to `7`.
 
 **Response:**
+
 ```json
-{ "mood_entries": [ { "id": "...", "mood_score": 72, "date": "2026-08-10" } ] }
+{ "mood_entries": [{ "id": "...", "mood_score": 72, "date": "2026-08-10" }] }
 ```
 
 ---
@@ -191,6 +232,7 @@ GET /mood?user_id=abc123&days=7
 **Purpose:** Saves a new mood entry (the user manually logs how they feel).
 
 **Request (JSON body):**
+
 ```json
 {
   "user_id": "abc123",
@@ -203,6 +245,7 @@ GET /mood?user_id=abc123&days=7
 with a `400` error.
 
 **Response:**
+
 ```json
 { "status": "saved" }
 ```
@@ -215,11 +258,13 @@ with a `400` error.
 endpoint automatically creates default settings for them.
 
 **Request (query parameter):**
+
 ```
 GET /settings?user_id=abc123
 ```
 
 **Default settings** (used if none exist yet):
+
 ```json
 {
   "auto_analyze": true,
@@ -236,6 +281,7 @@ GET /settings?user_id=abc123
 **Purpose:** Updates a user's settings. If no settings row exists yet, one is created.
 
 **Request (JSON body):**
+
 ```json
 {
   "user_id": "abc123",
@@ -243,9 +289,11 @@ GET /settings?user_id=abc123
   "min_confidence": 0.7
 }
 ```
+
 (Send only the fields you want to change, plus `user_id`.)
 
 **Response:**
+
 ```json
 { "status": "updated" }
 ```
@@ -255,14 +303,24 @@ GET /settings?user_id=abc123
 ## Endpoints mentioned elsewhere but NOT implemented in the backend
 
 The extension's `config.js` file lists a few endpoint paths that **do not exist** in
-`main.py`. This is not a bug that breaks the app (they are simply never called by
-the current code), but it's worth knowing about if you extend the project:
+`main.py`. This is still true and unchanged — it's not a bug that breaks the app
+(they are simply never called by the current code), but it's worth knowing about if
+you extend the project:
 
-| Listed in `config.js` | Exists in `main.py`? |
-| ----------------------- | ----------------------- |
-| `/analyze/emotion`      | ❌ No — emotion is only returned as part of `/analyze/clickbait` |
-| `/analyze/sentiment`    | ❌ No — same as above, part of `/analyze/clickbait`               |
-| `/analyze/full`         | ❌ No — `/analyze/clickbait` already does the full analysis        |
-| `/sessions/end`         | ❌ No — the real path is `/sessions/{session_id}/end`               |
+| Listed in `config.js` | Exists in `main.py`?                                             |
+| --------------------- | ---------------------------------------------------------------- |
+| `/analyze/emotion`    | ❌ No — emotion is only returned as part of `/analyze/clickbait` |
+| `/analyze/sentiment`  | ❌ No — same as above, part of `/analyze/clickbait`              |
+| `/analyze/full`       | ❌ No — `/analyze/clickbait` already does the full analysis      |
+| `/sessions/end`       | ❌ No — the real path is `/sessions/{session_id}/end`            |
 
-See `09-TROUBLESHOOTING.md` for more about this mismatch.
+See `TROUBLESHOOTING.md` for more about this mismatch.
+
+---
+
+## Coming later: scam detection
+
+Once the scam detection model (see `ML-MODELS.md`) finishes training, it will be
+added into `/analyze/clickbait`'s response as a 6th signal, and the harmful-score
+formula will be rebalanced to include it. This doc will be updated at that point —
+it is **not live yet**.

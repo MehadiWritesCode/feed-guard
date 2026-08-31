@@ -60,10 +60,7 @@ def start_session(user_id: str = Query(...)):
 
 @app.post("/analyze/clickbait")
 async def analyze_clickbait(request: Request):
-    """Analyze post using 5 models: toxicity, clickbait, emotion, sentiment, fake_news.
-    content.js JSON body-তে { text, user_id, session_id } পাঠায় (POST),
-    তাই এখানে raw body পড়ে parse করা হচ্ছে।
-    """
+
     try:
         raw_body = await request.body()
         payload = json.loads(raw_body) if raw_body else {}

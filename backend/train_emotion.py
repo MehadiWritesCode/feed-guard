@@ -22,7 +22,7 @@ vectorizer = TfidfVectorizer(max_features=8000, ngram_range=(1, 2), stop_words="
 X_train_vec = vectorizer.fit_transform(train_texts)
 X_test_vec = vectorizer.transform(test_texts)
 
-model = LogisticRegression(max_iter=1000)
+model = LogisticRegression(max_iter=1000, class_weight="balanced")
 model.fit(X_train_vec, train_labels)
 
 preds = model.predict(X_test_vec)

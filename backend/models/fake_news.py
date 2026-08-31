@@ -6,12 +6,6 @@ logger = logging.getLogger(__name__)
 
 _MODELS_DIR = os.path.dirname(__file__)
 
-# One (model, vectorizer) pair per language. Both are trained with the same
-# label convention: 0 = fake, 1 = real (see train_fake_news_bn.py / train_fake_news_en.py).
-# fake_news_score is defined as "probability the content is fake", i.e. P(label=0),
-# so we always index into predict_proba() using classes.index(0) below,
-# regardless of which language model answered.
-
 _bn_model = None
 _bn_vectorizer = None
 _bn_load_error = None

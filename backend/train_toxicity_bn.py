@@ -23,8 +23,6 @@ DATA_DIR = "data/bangla_hate"
 DATA_PATH = os.path.join(DATA_DIR, "bengali_hate_speech.csv")
 
 # The Kaggle "bengali-hate-speech-dataset" (naurosromim) ships a single CSV
-# with a text column and a binary "hate" column (1 = hate, 0 = not hate).
-# Column names vary slightly between versions of the CSV, so we try a few.
 TEXT_COL_CANDIDATES = ["sentence", "text", "comment", "comments"]
 LABEL_COL_CANDIDATES = ["hate", "label", "Hate"]
 

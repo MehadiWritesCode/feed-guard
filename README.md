@@ -1,7 +1,5 @@
 ## 📄 License
 
-## 📄 License
-
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPLv3-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
 
 Copyright © 2026 **Md. Mehadi Hasan**.
@@ -186,3 +184,24 @@ This README is the quick-start. For deeper detail on any part of the project —
 
 **Made by MD. Mehadi Hasan**
 📧 mehadi.hasan.engr@gmail.com
+
+## Datasets & Credits
+
+### Banglish emotion model
+
+The Banglish emotion classifier is trained on:
+
+Faisal, M. R., Shifa, A. M., Rahman, M. H., Uddin, M. A., & Rahman, R. M. (2024).
+_Bengali & Banglish: A Monolingual Dataset for Emotion Detection in Linguistically
+Diverse Contexts_ (Version 2) [Data set]. Mendeley Data.
+https://doi.org/10.17632/4dnrwbxt8n.2
+
+Licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+
+**Changes made:** used only the Banglish text column and the emotion label; lowercased
+and normalised the text; removed duplicate rows; split into train/held-out sets;
+trained a TF-IDF (word + character n-gram) + Logistic Regression classifier. The
+dataset itself is not redistributed in this repository.
+
+The dataset was compiled by its authors from EmoNoBa, UBMEC, MONOVAB and
+YouTube/Twitter comments; see the original paper for those sources.

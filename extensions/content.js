@@ -1,15 +1,3 @@
-/*
- * FeedGuard - An AI-powered Chrome extension that protects your mental health on Facebook.
- * Copyright (C) 2026 Md. Mehadi Hasan
- *
- * SPDX-License-Identifier: AGPL-3.0-only
- *
- * Licensed under the GNU AGPL-3.0-only, with additional terms under
- * Section 7 of the AGPL-3.0. See LICENSE and NOTICE for details.
- *
- * Original Author: Md. Mehadi Hasan
- */
-
 // extensions/content.js
 // FeedGuard Chrome Extension - Content Script for Facebook Feed Analysis
 
@@ -136,10 +124,15 @@ async function startSession() {
   }
 }
 
-// MutationObserver to detect new posts as they load
-const observer = new MutationObserver(() => {
-  scanExistingPosts();
-});
+// Debounced observer: Facebook mutates the DOM constantly while a post is still
+// rendering. Scanning on every mutation analysed half-loaded text. Wait until
+// mutations settle for 800ms.
+const observer = new MutationObserver(() => scheduleScan());
+let scanTimer = null;
+function scheduleScan() {
+  clearTimeout(scanTimer);
+  scanTimer = setTimeout(scanExistingPosts, 800);
+}
 
 // Create a fingerprint of post text to avoid duplicate analysis
 function getTextFingerprint(text) {
@@ -193,88 +186,120 @@ function extractPostText(article) {
   return null;
 }
 
-// Send post to backend for toxicity analysis
-async function analyzePost(postElement) {
-  const textContent = extractPostText(postElement);
+// ---- Analysis queue: max 2 requests at once, results cached by text ----
+const MAX_CONCURRENT = 2;
+const analysisQueue = [];
+let activeRequests = 0;
+const resultCache = new Map(); // fingerprint -> response data
+let lastNotificationAt = 0;
+const NOTIFY_COOLDOWN_MS = 30000;
 
-  // Skip if text is too short or session not started
-  if (!textContent || textContent.length < 20 || !currentSessionId) {
+function enqueueAnalysis(postElement, text, fingerprint) {
+  if (resultCache.has(fingerprint)) {
+    handleResult(postElement, resultCache.get(fingerprint));
     return;
   }
+  analysisQueue.push({ postElement, text, fingerprint });
+  pumpQueue();
+}
 
+function pumpQueue() {
+  while (activeRequests < MAX_CONCURRENT && analysisQueue.length) {
+    const job = analysisQueue.shift();
+    activeRequests++;
+    runJob(job).finally(() => {
+      activeRequests--;
+      pumpQueue();
+    });
+  }
+}
+
+async function runJob({ postElement, text, fingerprint }) {
+  if (!currentSessionId || !currentUserId) return;
+  // Post scrolled away / removed while waiting in queue
+  if (!document.contains(postElement)) return;
   try {
     const response = await fetch(`${API_BASE_URL}/analyze/clickbait`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        text: textContent.substring(0, 500),
+        text: text.substring(0, 1000),
         user_id: currentUserId,
         session_id: currentSessionId,
       }),
     });
-
     if (!response.ok) {
       console.error("❌ Analysis request failed:", response.status);
+      delete postElement.dataset.feedguardDone; // allow retry
       return;
     }
-
     const data = await response.json();
-    postsAnalyzed++; // Increment counter
-
-    console.log(
-      `✅ Post analyzed (${postsAnalyzed}): toxicity=${Math.round(data.score * 100)}%`,
-    );
-
-    // If harmful content detected, show badge and update stats
-    if (data.is_harmful) {
-      harmfulCount++; // Increment harmful counter
-      addWarningBadge(postElement, data);
-
-      // Notify background script to update icon badge
-      chrome.runtime.sendMessage({
-        action: "updateStats",
-        postsAnalyzed,
-        harmfulContentCount: harmfulCount,
-      });
-
-      // Trigger a real Chrome desktop notification so it's not missed
-      // even if the user scrolls past the inline badge.
-      const dominantEmotion = data.emotion?.dominant_emotion;
-      const reasonParts = [`${Math.round(data.score * 100)}% harmful`];
-      if (dominantEmotion)
-        reasonParts.push(`dominant emotion: ${dominantEmotion}`);
-
-      chrome.runtime.sendMessage({
-        action: "harmfulContentDetected",
-        reason: `Post flagged — ${reasonParts.join(", ")}`,
-      });
-
-      // Persist stats to storage
-      chrome.storage.local.set({
-        feedguard_posts_analyzed: postsAnalyzed,
-        feedguard_harmful_count: harmfulCount,
-      });
-    }
+    resultCache.set(fingerprint, data);
+    postsAnalyzed++;
+    handleResult(postElement, data);
   } catch (error) {
     console.error("❌ Analysis error:", error);
+    delete postElement.dataset.feedguardDone;
   }
 }
 
-// Render a warning badge on harmful posts
-function addWarningBadge(postElement, data) {
-  // Avoid duplicate badges on same post
-  if (postElement.dataset.badgeAdded) {
-    return;
+function handleResult(postElement, data) {
+  console.log(
+    `✅ Post analyzed (${postsAnalyzed}): harm=${Math.round(data.score * 100)}% ` +
+      `emotion=${data.emotion?.dominant_emotion} sentiment=${data.sentiment?.sentiment_label}`,
+  );
+  chrome.storage.local.set({ feedguard_posts_analyzed: postsAnalyzed });
+
+  if (!data.is_harmful) return;
+
+  harmfulCount++;
+  addWarningBadge(postElement, data);
+
+  chrome.runtime.sendMessage({
+    action: "updateStats",
+    postsAnalyzed,
+    harmfulContentCount: harmfulCount,
+  });
+  chrome.storage.local.set({ feedguard_harmful_count: harmfulCount });
+
+  // Throttle desktop notifications — the inline badge already marks every post.
+  const now = Date.now();
+  if (now - lastNotificationAt > NOTIFY_COOLDOWN_MS) {
+    lastNotificationAt = now;
+    const top = data.reasons?.[0]?.label || "Harmful content";
+    chrome.runtime.sendMessage({
+      action: "harmfulContentDetected",
+      reason: `Post flagged — ${top}`,
+    });
   }
+}
+
+// Render a warning badge that explains WHY the post was flagged
+function addWarningBadge(postElement, data) {
+  if (postElement.dataset.badgeAdded) return;
 
   const badge = document.createElement("div");
-  const score = Math.round(data.score * 100);
-
-  // Create badge with strong styling to override Facebook CSS
   badge.className = "feedguard-warning-badge";
-  badge.innerHTML = `🚨 Harmful Content Detected (${score}% confidence)`;
 
-  // Use !important to ensure styling isn't overridden by Facebook
+  const pct = Math.round(data.score * 100);
+  const title = document.createElement("div");
+  title.textContent = `🚨 FeedGuard warning (${pct}%)`;
+  title.style.fontWeight = "bold";
+  badge.appendChild(title);
+
+  if (data.limited) {
+    const note = document.createElement("div");
+    note.textContent = "ℹ️ Limited analysis (Banglish)";
+    note.style.fontStyle = "italic";
+    badge.appendChild(note);
+  }
+
+  (data.reasons || []).forEach((r) => {
+    const line = document.createElement("div");
+    line.textContent = `• ${r.label} — ${Math.round(r.score * 100)}%`;
+    badge.appendChild(line);
+  });
+
   badge.setAttribute(
     "style",
     `
@@ -283,7 +308,6 @@ function addWarningBadge(postElement, data) {
     padding: 8px 12px !important;
     border-radius: 4px !important;
     font-size: 12px !important;
-    font-weight: bold !important;
     margin: 8px 0 !important;
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
     box-shadow: 0 2px 4px rgba(0,0,0,0.3) !important;
@@ -295,7 +319,6 @@ function addWarningBadge(postElement, data) {
 
   postElement.insertBefore(badge, postElement.firstChild);
   postElement.dataset.badgeAdded = "true";
-  console.log(`✅ Badge added to post with ${score}% toxicity score`);
 }
 
 // Debounce helper to prevent excessive function calls
@@ -327,43 +350,52 @@ function startObserver() {
   window.addEventListener(
     "scroll",
     debounce(() => {
-      console.log("📍 Scrolling detected... scanning for new posts");
-      scanExistingPosts();
+      scheduleScan();
     }, 500),
   );
 
   // Periodic scan as fallback (MutationObserver might miss some changes)
-  setInterval(scanExistingPosts, 3000);
+  setInterval(scheduleScan, 5000);
 }
 
-// Scan current DOM for posts and analyze any new ones
+// ---- Timing: only analyse posts that are (a) top-level, (b) near the viewport,
+// (c) whose text has stayed the same across two scans (fully rendered). ----
+const pendingFingerprints = new WeakMap(); // post -> fingerprint seen last scan
+
+function isNearViewport(el) {
+  const r = el.getBoundingClientRect();
+  const h = window.innerHeight;
+  return r.bottom > -h * 0.5 && r.top < h * 1.5; // one half-screen of margin
+}
+
 function scanExistingPosts() {
   const posts = document.querySelectorAll('[role="article"]');
+  let needRescan = false;
 
-  if (posts.length === 0) {
-    console.log("ℹ️ No posts found yet (Facebook may still be loading)");
-    return;
-  }
+  posts.forEach((post) => {
+    // Skip comments: they are role="article" nested inside a post
+    if (post.parentElement && post.parentElement.closest('[role="article"]'))
+      return;
+    if (!isNearViewport(post)) return;
 
-  console.log(`📍 Scanning ${posts.length} posts...`);
-
-  posts.forEach((post, index) => {
     const textContent = extractPostText(post);
+    if (!textContent || textContent.length < 20) return;
 
-    // Skip posts with insufficient text
-    if (!textContent || textContent.length < 20) {
-      console.log(`  Post ${index}: ⏭️ Skipping (text too short)`);
+    const fingerprint = getTextFingerprint(textContent);
+    if (post.dataset.feedguardDone === fingerprint) return; // already handled
+
+    // Require the same text on two consecutive scans -> post finished rendering
+    if (pendingFingerprints.get(post) !== fingerprint) {
+      pendingFingerprints.set(post, fingerprint);
+      needRescan = true;
       return;
     }
 
-    // Check if post has already been analyzed using fingerprint
-    const fingerprint = getTextFingerprint(textContent);
-    if (post.dataset.feedguardFingerprint !== fingerprint) {
-      post.dataset.feedguardFingerprint = fingerprint;
-      console.log(`  Post ${index}: ✅ Found new content - analyzing...`);
-      analyzePost(post);
-    }
+    post.dataset.feedguardDone = fingerprint;
+    enqueueAnalysis(post, textContent, fingerprint);
   });
+
+  if (needRescan) scheduleScan();
 }
 
 // Start script when DOM is ready

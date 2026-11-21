@@ -1,5 +1,3 @@
-
-
 from fastapi import FastAPI, HTTPException, Query, Header, Request
 from fastapi.middleware.cors import CORSMiddleware
 from supabase import create_client
@@ -14,6 +12,8 @@ import logging
 logging.basicConfig(level=logging.INFO)
 
 from models import toxicity, clickbait, emotion, sentiment, fake_news
+from scoring import score_post
+from models.bn_text_utils import detect_lang
 
 load_dotenv()
 
@@ -61,12 +61,9 @@ def start_session(user_id: str = Query(...)):
         raise HTTPException(status_code=400, detail=str(e))
 
 @app.post("/analyze/clickbait")
-async def analyze_clickbait(request: Request):
+def analyze_clickbait(payload: dict):
 
     try:
-        raw_body = await request.body()
-        payload = json.loads(raw_body) if raw_body else {}
-
         text = payload.get("text", "")
         user_id = payload.get("user_id")
         session_id = payload.get("session_id")
@@ -80,13 +77,10 @@ async def analyze_clickbait(request: Request):
         sent = sentiment.predict(emo)
         fn = fake_news.predict(text)  # computed fresh each time, not stored in DB
 
-        harmful_score = (
-            0.25 * cb["clickbait_score"]
-            + 0.35 * tox["toxicity_score"]
-            + 0.2 * emo["negative_emotion_score"]
-            + 0.2 * fn["fake_news_score"]
-        )
-        is_harmful = harmful_score > 0.6
+        lang = detect_lang(text)
+        result = score_post(tox, cb, emo, fn, lang=lang)
+        harmful_score = result["score"]
+        is_harmful = result["is_harmful"]
 
         supabase.table("analyzed_posts").insert({
             "id": str(uuid.uuid4()),
@@ -114,6 +108,9 @@ async def analyze_clickbait(request: Request):
             "emotion": emo,
             "sentiment": sent,
             "fake_news": fn,
+            "reasons": result["reasons"],
+            "lang": lang,
+            "limited": result["limited"],
         }
     except HTTPException:
         raise

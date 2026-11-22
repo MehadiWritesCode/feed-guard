@@ -10,6 +10,7 @@ let currentUserId = null;
 let currentSessionId = null;
 let postsAnalyzed = 0;
 let harmfulCount = 0;
+let commentsAnalyzed = 0;
 let sessionStartTime = Date.now();
 let sessionStarting = false;
 
@@ -134,56 +135,116 @@ function scheduleScan() {
   scanTimer = setTimeout(scanExistingPosts, 800);
 }
 
-// Create a fingerprint of post text to avoid duplicate analysis
-function getTextFingerprint(text) {
-  return `${text.length}:${text.substring(0, 80)}`;
+// Create a fingerprint of text to avoid duplicate analysis
+function getTextFingerprint(text, type) {
+  return `${type}:${text.length}:${text.substring(0, 80)}`;
 }
 
-// Extract meaningful post text from Facebook's nested DOM structure
-function extractPostText(article) {
-  // Try multiple selectors in order of specificity
-  const selectors = [
-    'div[role="feed"] p', // Normal post paragraph text
-    'span[role="textbox"]', // Comment box text
-    '[class*="message"]', // Elements with message class
-    'div[data-testid*="post"]', // Facebook test data attributes
-    'p[class*="post"]', // Post paragraphs
-  ];
+// ---------------- Content type + text extraction ----------------
+// Facebook renders BOTH posts and comments as [role="article"]. They must be told
+// apart (a comment's "clickbait" score is meaningless) and their text must exclude
+// the UI chrome (author name, "1h", "Reply", "See translation", reaction counts).
+const MIN_LEN = { post: 20, comment: 6 };
 
-  // First pass: try specific selectors
-  for (const selector of selectors) {
-    const element = article.querySelector(selector);
-    if (element) {
-      const text = element.innerText?.trim();
-      if (text && text.length > 20) {
-        return text;
-      }
+const CHROME_RE = new RegExp(
+  "^(·|•|Like|Liked|Reply|Replied|Share|Comment|Edited|See translation|See original|" +
+    "Rate this translation|Hide|Top fan|Author|by author|Follow|Write a (reply|comment)…?|" +
+    "Most relevant|All comments|View( all)? \\d+ (more )?(replies|reply|comments?)|" +
+    "View more comments|See more|\\d+(\\.\\d+)?[KkMm]?|" +
+    "\\d+\\s?(s|m|min|mins|h|hr|hrs|d|w|wk|y|yr)|Just now|Yesterday)$",
+  "i",
+);
+
+function isChromeLine(line) {
+  return CHROME_RE.test(line.trim());
+}
+
+// Pure function (unit-testable): raw innerText -> clean body text
+function cleanLines(raw, type, author) {
+  let lines = (raw || "")
+    .split(/\n+/)
+    .map((l) => l.trim())
+    .filter((l) => l && !isChromeLine(l));
+  if (type === "comment" && lines.length > 1) {
+    const first = lines[0].toLowerCase();
+    if (
+      (author && first === author.toLowerCase()) ||
+      (!author && lines[0].length <= 40)
+    ) {
+      lines = lines.slice(1); // first line is the commenter's name
     }
   }
+  return lines.join(type === "comment" ? " " : "\n").trim();
+}
 
-  // Second pass: collect all text and return longest chunk
-  const texts = [];
-  article.querySelectorAll("p, span, div").forEach((elem) => {
-    const text = elem.innerText?.trim();
-    if (text && text.length > 15) {
-      // Skip buttons and metadata
-      if (!text.match(/^(Like|Comment|Share|Reply|👍|❤️|😂|😮|😢|🔥)/i)) {
-        texts.push(text);
-      }
+function getContentType(el) {
+  const label = (el.getAttribute("aria-label") || "").trim();
+  if (/^(comment|reply) (by|to)\b/i.test(label)) return "comment";
+  // Fallback: a comment has its OWN "Reply" button (not one belonging to a nested article)
+  const btns = el.querySelectorAll('[role="button"]');
+  for (const b of btns) {
+    if (
+      b.innerText &&
+      b.innerText.trim() === "Reply" &&
+      b.closest('[role="article"]') === el
+    ) {
+      return "comment";
     }
+  }
+  return "post";
+}
+
+function getAuthorFromLabel(el) {
+  const m = (el.getAttribute("aria-label") || "").match(
+    /^(?:comment|reply) by (.+?)(?: (?:to .+?)?(?:\d+|a|an|about|just)\b.*)?$/i,
+  );
+  return m ? m[1].trim() : null;
+}
+
+function ownTextNodes(el, selector) {
+  // elements matching selector that belong to `el` itself, not to a nested article
+  return Array.from(el.querySelectorAll(selector)).filter((n) => {
+    const art = n.closest('[role="article"]');
+    return (
+      (!art || art === el) &&
+      !n.closest('[role="button"]') &&
+      !n.closest('a[role="link"]')
+    );
   });
+}
 
-  if (texts.length > 0) {
-    return texts.sort((a, b) => b.length - a.length)[0];
+function extractContent(el, type) {
+  const author = type === "comment" ? getAuthorFromLabel(el) : null;
+
+  // 1) Posts: Facebook's own message container
+  if (type === "post") {
+    const msg = el.matches?.(
+      '[data-ad-preview="message"], [data-ad-comet-preview="message"]',
+    )
+      ? el
+      : el.querySelector(
+          '[data-ad-preview="message"], [data-ad-comet-preview="message"]',
+        );
+    if (msg) {
+      const t = cleanLines(msg.innerText, "post");
+      if (t) return t;
+    }
   }
 
-  // Fallback: return all article text if nothing else works
-  const fallbackText = article.innerText?.trim() || "";
-  if (fallbackText.length > 20) {
-    return fallbackText;
+  // 2) Leaf text blocks (dir="auto") that belong to this element only
+  const blocks = ownTextNodes(el, 'div[dir="auto"], span[dir="auto"]').filter(
+    (n) => !n.querySelector('div[dir="auto"], span[dir="auto"]'),
+  );
+  const parts = blocks
+    .map((n) => n.innerText.trim())
+    .filter((t) => t && !isChromeLine(t));
+  if (parts.length) {
+    const joined = parts.join(type === "comment" ? " " : "\n").trim();
+    if (joined) return joined;
   }
 
-  return null;
+  // 3) Fallback: whole innerText with chrome stripped
+  return cleanLines(el.innerText, type, author);
 }
 
 // ---- Analysis queue: max 2 requests at once, results cached by text ----
@@ -194,12 +255,13 @@ const resultCache = new Map(); // fingerprint -> response data
 let lastNotificationAt = 0;
 const NOTIFY_COOLDOWN_MS = 30000;
 
-function enqueueAnalysis(postElement, text, fingerprint) {
+function enqueueAnalysis(el, text, fingerprint, type) {
+  const preview = text.replace(/\s+/g, " ").substring(0, 50);
   if (resultCache.has(fingerprint)) {
-    handleResult(postElement, resultCache.get(fingerprint));
+    handleResult(el, resultCache.get(fingerprint), type, preview);
     return;
   }
-  analysisQueue.push({ postElement, text, fingerprint });
+  analysisQueue.push({ el, text, fingerprint, type, preview });
   pumpQueue();
 }
 
@@ -214,46 +276,57 @@ function pumpQueue() {
   }
 }
 
-async function runJob({ postElement, text, fingerprint }) {
+async function runJob({ el, text, fingerprint, type, preview }) {
   if (!currentSessionId || !currentUserId) return;
-  // Post scrolled away / removed while waiting in queue
-  if (!document.contains(postElement)) return;
+  // Element scrolled away / removed while waiting in queue
+  if (!document.contains(el)) return;
   try {
     const response = await fetch(`${API_BASE_URL}/analyze/clickbait`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         text: text.substring(0, 1000),
+        content_type: type, // "post" | "comment"
         user_id: currentUserId,
         session_id: currentSessionId,
       }),
     });
     if (!response.ok) {
       console.error("❌ Analysis request failed:", response.status);
-      delete postElement.dataset.feedguardDone; // allow retry
+      delete el.dataset.feedguardDone; // allow retry
       return;
     }
     const data = await response.json();
     resultCache.set(fingerprint, data);
-    postsAnalyzed++;
-    handleResult(postElement, data);
+    if (type === "post") postsAnalyzed++;
+    else commentsAnalyzed++;
+    handleResult(el, data, type, preview);
   } catch (error) {
     console.error("❌ Analysis error:", error);
-    delete postElement.dataset.feedguardDone;
+    delete el.dataset.feedguardDone;
   }
 }
 
-function handleResult(postElement, data) {
+const fmt = (v) => (typeof v === "number" ? v.toFixed(2) : "-");
+
+function handleResult(el, data, type, preview) {
+  const s = data.signals || {};
+  const isComment = type === "comment";
+  // Per-signal breakdown so you can see WHAT produced the score.
+  // Clickbait / fake-news are not used for comments (meaningless on a one-liner).
   console.log(
-    `✅ Post analyzed (${postsAnalyzed}): harm=${Math.round(data.score * 100)}% ` +
-      `emotion=${data.emotion?.dominant_emotion} sentiment=${data.sentiment?.sentiment_label}`,
+    `✅ [${type.toUpperCase()}] harm=${Math.round(data.score * 100)}% | ` +
+      `tox=${fmt(s.toxicity)} click=${isComment ? "n/a" : fmt(s.clickbait)} ` +
+      `neg=${fmt(s.negative_emotion)} fake=${isComment ? "n/a" : fmt(s.fake_news)} | ` +
+      `emotion=${data.emotion?.dominant_emotion} sentiment=${data.sentiment?.sentiment_label} ` +
+      `lang=${data.lang} | "${preview}"`,
   );
   chrome.storage.local.set({ feedguard_posts_analyzed: postsAnalyzed });
 
   if (!data.is_harmful) return;
 
   harmfulCount++;
-  addWarningBadge(postElement, data);
+  addWarningBadge(el, data, type);
 
   chrome.runtime.sendMessage({
     action: "updateStats",
@@ -262,20 +335,20 @@ function handleResult(postElement, data) {
   });
   chrome.storage.local.set({ feedguard_harmful_count: harmfulCount });
 
-  // Throttle desktop notifications — the inline badge already marks every post.
+  // Throttle desktop notifications — the inline badge already marks every item.
   const now = Date.now();
   if (now - lastNotificationAt > NOTIFY_COOLDOWN_MS) {
     lastNotificationAt = now;
     const top = data.reasons?.[0]?.label || "Harmful content";
     chrome.runtime.sendMessage({
       action: "harmfulContentDetected",
-      reason: `Post flagged — ${top}`,
+      reason: `${type === "comment" ? "Comment" : "Post"} flagged — ${top}`,
     });
   }
 }
 
 // Render a warning badge that explains WHY the post was flagged
-function addWarningBadge(postElement, data) {
+function addWarningBadge(postElement, data, type = "post") {
   if (postElement.dataset.badgeAdded) return;
 
   const badge = document.createElement("div");
@@ -283,7 +356,7 @@ function addWarningBadge(postElement, data) {
 
   const pct = Math.round(data.score * 100);
   const title = document.createElement("div");
-  title.textContent = `🚨 FeedGuard warning (${pct}%)`;
+  title.textContent = `🚨 FeedGuard warning — ${type} (${pct}%)`;
   title.style.fontWeight = "bold";
   badge.appendChild(title);
 
@@ -369,30 +442,39 @@ function isNearViewport(el) {
 }
 
 function scanExistingPosts() {
-  const posts = document.querySelectorAll('[role="article"]');
+  // Candidates: every [role="article"] (posts AND comments) + standalone post-message
+  // blocks (e.g. the photo/video viewer, where the main post is not an article).
+  const candidates = new Set(document.querySelectorAll('[role="article"]'));
+  document
+    .querySelectorAll(
+      '[data-ad-preview="message"], [data-ad-comet-preview="message"]',
+    )
+    .forEach((m) => {
+      if (!m.closest('[role="article"]')) candidates.add(m);
+    });
+
   let needRescan = false;
 
-  posts.forEach((post) => {
-    // Skip comments: they are role="article" nested inside a post
-    if (post.parentElement && post.parentElement.closest('[role="article"]'))
-      return;
-    if (!isNearViewport(post)) return;
+  candidates.forEach((el) => {
+    if (!isNearViewport(el)) return;
 
-    const textContent = extractPostText(post);
-    if (!textContent || textContent.length < 20) return;
+    const type = el.matches('[role="article"]') ? getContentType(el) : "post";
+    const text = extractContent(el, type);
+    // Need real words: skip emoji-only / name-only / empty content
+    if (!text || text.length < MIN_LEN[type] || !/\p{L}/u.test(text)) return;
 
-    const fingerprint = getTextFingerprint(textContent);
-    if (post.dataset.feedguardDone === fingerprint) return; // already handled
+    const fingerprint = getTextFingerprint(text, type);
+    if (el.dataset.feedguardDone === fingerprint) return; // already handled
 
-    // Require the same text on two consecutive scans -> post finished rendering
-    if (pendingFingerprints.get(post) !== fingerprint) {
-      pendingFingerprints.set(post, fingerprint);
+    // Require the same text on two consecutive scans -> finished rendering
+    if (pendingFingerprints.get(el) !== fingerprint) {
+      pendingFingerprints.set(el, fingerprint);
       needRescan = true;
       return;
     }
 
-    post.dataset.feedguardDone = fingerprint;
-    enqueueAnalysis(post, textContent, fingerprint);
+    el.dataset.feedguardDone = fingerprint;
+    enqueueAnalysis(el, text, fingerprint, type);
   });
 
   if (needRescan) scheduleScan();

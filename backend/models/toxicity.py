@@ -1,22 +1,27 @@
 # backend/models/toxicity.py
-import re
 import logging
+import os
+
 import joblib
 from scipy.sparse import hstack
 
-# Shared with train_toxicity_bn.py so both use the exact same normalization
-# — avoids train/serve skew. See bn_text_utils.py docstring for details.
-from models.bn_text_utils import normalize_bn_text
+# Shared with the training scripts so train and serve use the exact same
+# normalization (avoids train/serve skew). Also the single source of truth for
+# language routing: "bn" (Bangla script) / "banglish" (romanized) / "en".
+from models.bn_text_utils import normalize_bn_text, detect_lang
 
 logger = logging.getLogger(__name__)
+_DIR = os.path.dirname(__file__)  # absolute, so it works from any working directory
 
-# --- Bangla script detection ---------------------------------------------
-# U+0980–U+09FF is the Unicode block for Bengali script.
-_BANGLA_RE = re.compile(r"[\u0980-\u09FF]")
-
-
-def _is_bangla(text: str) -> bool:
-    return bool(_BANGLA_RE.search(text))
+# Dataset labels that mean "trolling / political chaos" rather than abuse. A comment
+# whose ONLY detected types are these is NOT flagged red by default (political
+# criticism and jokes should not get a harmful-content badge). Set
+# FLAG_SOFT_TOXIC_TYPES=1 to flag them too.
+SOFT_TYPES = {"Troll-based", "Political-Chaos"}
+# The type predictions are noisy (Insult/Loathe/Troll have F1 of only ~0.4-0.55), so an abuse
+# type must clear a HIGHER bar than a soft type before it counts as "serious".
+TYPE_MIN_PROB = float(os.getenv("TOXICITY_TYPE_MIN_PROB", "0.40"))      # soft types
+SERIOUS_MIN_PROB = float(os.getenv("TOXICITY_SERIOUS_MIN_PROB", "0.50"))  # abuse types
 
 
 # --- English pipeline (unitary/toxic-bert, pretrained) ---------------------
@@ -32,19 +37,14 @@ def _load_english_model():
         from transformers import pipeline
 
         logger.info("🔄 Loading unitary/toxic-bert (English, this can take ~10-30s the first time)...")
-        _en_pipeline = pipeline(
-            "text-classification",
-            model="unitary/toxic-bert",
-            top_k=None,
-            device=-1,
-        )
+        _en_pipeline = pipeline("text-classification", model="unitary/toxic-bert", top_k=None, device=-1)
         logger.info("✅ toxic-bert loaded")
     except Exception as e:
         _en_load_error = e
         logger.error(f"❌ Failed to load toxic-bert: {e}")
 
 
-# --- Bangla pipeline (self-trained TF-IDF word+char + classifier) ----------
+# --- Bangla-script pipeline (self-trained TF-IDF word+char + classifier) ----
 _bn_model = None
 _bn_word_vectorizer = None
 _bn_char_vectorizer = None
@@ -57,30 +57,52 @@ def _load_bangla_model():
         return
     try:
         logger.info("🔄 Loading self-trained Bangla toxicity model...")
-        _bn_model = joblib.load("models/toxicity_model_bn.pkl")
-
-        # train_toxicity_bn.py saves a (word_vectorizer, char_vectorizer)
-        # tuple so the same word+char feature space can be rebuilt here.
-        vectorizers = joblib.load("models/toxicity_vectorizer_bn.pkl")
-        _bn_word_vectorizer, _bn_char_vectorizer = vectorizers
-
+        _bn_model = joblib.load(os.path.join(_DIR, "toxicity_model_bn.pkl"))
+        _bn_word_vectorizer, _bn_char_vectorizer = joblib.load(os.path.join(_DIR, "toxicity_vectorizer_bn.pkl"))
         logger.info("✅ Bangla toxicity model loaded")
     except Exception as e:
         _bn_load_error = e
         logger.error(f"❌ Failed to load Bangla toxicity model: {e}")
 
 
+# --- Banglish pipeline (train_toxicity_banglish.py) ---------------------------
+_bl = None  # dict with binary model, types model, vectorizers, type names
+_bl_load_error = None
+
+
+def _load_banglish_model():
+    global _bl, _bl_load_error
+    if _bl is not None or _bl_load_error is not None:
+        return
+    try:
+        logger.info("🔄 Loading Banglish toxicity model...")
+        meta = joblib.load(os.path.join(_DIR, "toxicity_labels_banglish.pkl"))
+        _bl = {
+            "bin": joblib.load(os.path.join(_DIR, "toxicity_model_banglish.pkl")),
+            "types": joblib.load(os.path.join(_DIR, "toxicity_types_model_banglish.pkl")),
+            "vecs": tuple(joblib.load(os.path.join(_DIR, "toxicity_vectorizer_banglish.pkl"))),
+            "type_names": meta["types"],
+        }
+        logger.info("✅ Banglish toxicity model loaded")
+    except Exception as e:
+        _bl_load_error = e
+        logger.error(f"❌ Failed to load Banglish toxicity model: {e}")
+
+
 _load_english_model()
 _load_bangla_model()
+_load_banglish_model()
 
 
 def predict(text: str) -> dict:
-
     if not text or not text.strip():
         return _empty_result()
 
-    if _is_bangla(text):
+    lang = detect_lang(text)
+    if lang == "bn":
         return _predict_bangla(text)
+    if lang == "banglish":
+        return _predict_banglish(text)
     return _predict_english(text)
 
 
@@ -92,11 +114,8 @@ def _predict_english(text: str) -> dict:
 
     try:
         # toxic-bert has a 512 token limit; truncate defensively
-        truncated = text[:2000]
-        raw = _en_pipeline(truncated, truncation=True)[0]  # list of {label, score} dicts
-
+        raw = _en_pipeline(text[:2000], truncation=True)[0]  # list of {label, score}
         scores = {item["label"].lower(): round(float(item["score"]), 4) for item in raw}
-
         result = {
             "toxic": scores.get("toxic", 0.0),
             "severe_toxic": scores.get("severe_toxic", 0.0),
@@ -119,35 +138,67 @@ def _predict_bangla(text: str) -> dict:
         return _empty_result()
 
     try:
-        truncated = text[:2000]
-
-        # Apply the same normalization used at training time (imported from
-        # bn_text_utils, shared with train_toxicity_bn.py) before vectorizing.
-        normalized = normalize_bn_text(truncated)
-
+        normalized = normalize_bn_text(text[:2000])
         if not normalized:
             return _empty_result()
-
-        # Rebuild the same word+char feature space used at training time,
-        # then stack them the same way (hstack, word first then char).
-        vec_word = _bn_word_vectorizer.transform([normalized])
-        vec_char = _bn_char_vectorizer.transform([normalized])
-        vec = hstack([vec_word, vec_char]).tocsr()
-
-        # binary classifier: [P(not_hate), P(hate)]
-        proba = _bn_model.predict_proba(vec)[0]
-        hate_score = round(float(proba[1]), 4)
-
-        # Our Bangla model is binary (hate vs not-hate), so it doesn't break
-        # toxicity down into sub-categories the way toxic-bert does. We map
-        # the single score onto "toxic" (and therefore toxicity_score), and
-        # leave the English-only sub-categories at 0 rather than guessing.
+        vec = hstack([_bn_word_vectorizer.transform([normalized]),
+                      _bn_char_vectorizer.transform([normalized])]).tocsr()
+        hate_score = round(float(_bn_model.predict_proba(vec)[0][1]), 4)  # binary: [P(not), P(hate)]
         result = _empty_result()
         result["toxic"] = hate_score
         result["toxicity_score"] = hate_score
         return result
     except Exception as e:
         logger.error(f"❌ toxicity predict() (Bangla) error: {e}")
+        return _empty_result()
+
+
+def _predict_banglish(text: str) -> dict:
+    """Banglish model (trained on Code-mixed Chaos) + toxic-bert for English words.
+
+    Banglish comments are often code-mixed ("tui fucking boka"), so we take the MAX of
+    the two. The type breakdown only comes from the Banglish model.
+    """
+    en_score = _predict_english(text)["toxicity_score"]  # 0.0 if toxic-bert unavailable
+
+    if _bl is None:
+        if _bl_load_error:
+            logger.warning("⚠️ Banglish toxicity model unavailable, using toxic-bert only")
+        result = _empty_result()
+        result["toxic"] = result["toxicity_score"] = en_score
+        return result
+
+    try:
+        normalized = normalize_bn_text(text[:2000].lower())
+        if not normalized:
+            return _empty_result()
+        vec = hstack([v.transform([normalized]) for v in _bl["vecs"]]).tocsr()
+
+        bl_score = round(float(_bl["bin"].predict_proba(vec)[0][1]), 4)
+        type_probs = dict(zip(_bl["type_names"], (round(float(p), 3) for p in _bl["types"].predict_proba(vec)[0])))
+
+        confident = {
+            t: p for t, p in type_probs.items()
+            if p >= (TYPE_MIN_PROB if t in SOFT_TYPES else SERIOUS_MIN_PROB)
+        }
+        top_type = max(confident, key=confident.get) if confident else None
+        serious = [t for t in confident if t not in SOFT_TYPES]
+        # "soft only": the Banglish model raised the score AND the only types that cleared
+        # their bar are trolling / political -- no clear abuse type.
+        soft_only = bool(confident) and not serious and bl_score >= en_score
+
+        result = _empty_result()
+        score = max(bl_score, en_score)
+        result["toxic"] = score
+        result["toxicity_score"] = score
+        result["toxicity_banglish_model"] = bl_score
+        result["toxicity_english_model"] = en_score
+        result["top_type"] = top_type
+        result["type_scores"] = type_probs
+        result["soft_only"] = soft_only
+        return result
+    except Exception as e:
+        logger.error(f"❌ toxicity predict() (Banglish) error: {e}")
         return _empty_result()
 
 

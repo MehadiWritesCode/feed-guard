@@ -23,11 +23,15 @@ def predict(emotion_scores: dict) -> dict:
         negative = sum(emotion_scores.get(e, 0) for e in NEGATIVE_EMOTIONS)
         score = round(positive - negative, 4)
 
-        if score >= MIN_GAP:
+        # The emotion gate already decided this label is trustworthy, so sentiment
+        # must agree with it (before: dominant=joy but sentiment=neutral happened,
+        # because the summed negatives could outweigh the single top class).
+        dominant = emotion_scores.get("dominant_emotion")
+        if dominant in POSITIVE_EMOTIONS:
             label = "positive"
-        elif score <= -MIN_GAP:
+        elif dominant in NEGATIVE_EMOTIONS:
             label = "negative"
-        else:
+        else:  # surprise / neutral
             label = "neutral"
 
         return {"sentiment_label": label, "sentiment_score": score, "sentiment_reliable": True}

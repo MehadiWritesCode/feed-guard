@@ -205,3 +205,13 @@ dataset itself is not redistributed in this repository.
 
 The dataset was compiled by its authors from EmoNoBa, UBMEC, MONOVAB and
 YouTube/Twitter comments; see the original paper for those sources.
+
+### Banglish toxicity model
+
+Trained on: Nuha, M. B. R., Anjum, S., & Ullah, M. A. (2025).
+_Code-mixed Chaos: Multi-labeled Banglish & Bangla Corpus for Toxicity analysis_
+(Version 1) [Data set]. Mendeley Data. https://doi.org/10.17632/23dp3t88vk.1
+Licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+Changes made: used only Banglish.xlsx; lowercased/normalised text; removed duplicates;
+trained a TF-IDF (word + character n-gram) + Logistic Regression classifier. The dataset
+is not redistributed in this repository.

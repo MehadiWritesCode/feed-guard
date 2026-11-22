@@ -78,7 +78,8 @@ def analyze_clickbait(payload: dict):
         fn = fake_news.predict(text)  # computed fresh each time, not stored in DB
 
         lang = detect_lang(text)
-        result = score_post(tox, cb, emo, fn, lang=lang)
+        content_type = "comment" if payload.get("content_type") == "comment" else "post"
+        result = score_post(tox, cb, emo, fn, lang=lang, content_type=content_type)
         harmful_score = result["score"]
         is_harmful = result["is_harmful"]
 
@@ -111,6 +112,9 @@ def analyze_clickbait(payload: dict):
             "reasons": result["reasons"],
             "lang": lang,
             "limited": result["limited"],
+            "content_type": content_type,
+            "signals": result["signals"],
+            "heavy_emotion": result["heavy_emotion"],
         }
     except HTTPException:
         raise

@@ -102,16 +102,20 @@ def _finalize(scores: dict, lang: str) -> dict:
     margin = top_p - second_p
     reliable = top_p >= min_top and margin >= min_margin
 
+    # Negative-emotion harm signal: only when the TRUSTED dominant emotion is itself
+    # negative. (Before: "Thank You" -> joy 0.40 but sadness+anger+fear summed to 0.45,
+    # which showed up as a 40% "harm" score for a thank-you comment.)
+    dominant = top_label if reliable else "neutral"
     negative = sum(scores.get(e, 0.0) for e in NEGATIVE)
     out = {e: 0.0 for e in ALL_EMOTIONS}
     out.update(scores)
     out.update({
-        "dominant_emotion": top_label if reliable else "neutral",
+        "dominant_emotion": dominant,
         "raw_top_emotion": top_label,
         "emotion_confidence": round(top_p, 4),
         "emotion_margin": round(margin, 4),
         "emotion_reliable": reliable,
-        "negative_emotion_score": round(negative, 4) if reliable else 0.0,
+        "negative_emotion_score": round(negative, 4) if (reliable and dominant in NEGATIVE) else 0.0,
         "lang": lang,
     })
     return out

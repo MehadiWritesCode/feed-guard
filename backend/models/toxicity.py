@@ -18,6 +18,11 @@ _DIR = os.path.dirname(__file__)  # absolute, so it works from any working direc
 # criticism and jokes should not get a harmful-content badge). Set
 # FLAG_SOFT_TOXIC_TYPES=1 to flag them too.
 SOFT_TYPES = {"Troll-based", "Political-Chaos"}
+# Abuse types the model predicts RELIABLY (F1 ~0.70-0.81 on the held-out set): never suppressed.
+HARD_TYPES = {"Vulgar-based", "Religious-Hostility", "Threat-based", "Race-based", "Sexual-based"}
+# Insult / Loathe are predicted poorly (F1 ~0.55 / ~0.49): they only count if they clearly
+# outrank the soft types.
+WEAK_TYPES = {"Insult-based", "Loathe-based"}
 # The type predictions are noisy (Insult/Loathe/Troll have F1 of only ~0.4-0.55), so an abuse
 # type must clear a HIGHER bar than a soft type before it counts as "serious".
 TYPE_MIN_PROB = float(os.getenv("TOXICITY_TYPE_MIN_PROB", "0.40"))      # soft types
@@ -92,6 +97,29 @@ def _load_banglish_model():
 _load_english_model()
 _load_bangla_model()
 _load_banglish_model()
+
+
+def decide_types(type_probs: dict, bl_score: float, en_score: float):
+    """-> (top_type, soft_only).
+
+    A Banglish toxic score is flagged unless it is "soft only": no hard abuse type, and the
+    weak types (Insult/Loathe) do not outrank trolling / political-chaos. Example: harsh
+    political criticism is labelled Political-Chaos 1.00 + Loathe 0.99 by the dataset --
+    that must not get a red badge, whereas Threat/Vulgar/Race/Religious/Sexual always can.
+    """
+    def best(group):
+        return max((p for t, p in type_probs.items() if t in group), default=0.0)
+
+    hard, weak, soft = best(HARD_TYPES), best(WEAK_TYPES), best(SOFT_TYPES)
+    flag_ok = hard >= SERIOUS_MIN_PROB or (weak >= SERIOUS_MIN_PROB and weak > soft)
+
+    passing = {
+        t: p for t, p in type_probs.items()
+        if p >= (TYPE_MIN_PROB if t in SOFT_TYPES else SERIOUS_MIN_PROB)
+    }
+    top_type = max(passing, key=passing.get) if passing else None
+    soft_only = (not flag_ok) and bool(passing) and bl_score >= en_score
+    return top_type, soft_only
 
 
 def predict(text: str) -> dict:
@@ -177,15 +205,7 @@ def _predict_banglish(text: str) -> dict:
         bl_score = round(float(_bl["bin"].predict_proba(vec)[0][1]), 4)
         type_probs = dict(zip(_bl["type_names"], (round(float(p), 3) for p in _bl["types"].predict_proba(vec)[0])))
 
-        confident = {
-            t: p for t, p in type_probs.items()
-            if p >= (TYPE_MIN_PROB if t in SOFT_TYPES else SERIOUS_MIN_PROB)
-        }
-        top_type = max(confident, key=confident.get) if confident else None
-        serious = [t for t in confident if t not in SOFT_TYPES]
-        # "soft only": the Banglish model raised the score AND the only types that cleared
-        # their bar are trolling / political -- no clear abuse type.
-        soft_only = bool(confident) and not serious and bl_score >= en_score
+        top_type, soft_only = decide_types(type_probs, bl_score, en_score)
 
         result = _empty_result()
         score = max(bl_score, en_score)

@@ -1,3 +1,8 @@
+import sys
+try:  # Bangla text must print even when output is piped/redirected (Windows defaults to cp1252)
+    sys.stdout.reconfigure(encoding="utf-8")
+except Exception:
+    pass
 import logging
 logging.disable(logging.CRITICAL)
 from models import emotion, sentiment
@@ -13,9 +18,6 @@ tests = [
     "ami aj khub khushi, porikkhay valo koreche",
     "sorkar desh ke dhongsho kore dilo, ei chor gulo ke bichar chai",
     "vai apnader video ta darun hoyeche",
-        "vai ei video te dekha jay sorkar kemon chor, desh ta shesh kore dilo",
-    "ei video ta dekhe amar khub rag hocche, shob chor",
-    "ajke dollar er dam bere gelo, manush onek kosto korche",
 ]
 for t in tests:
     e = emotion.predict(t)

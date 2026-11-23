@@ -39,9 +39,10 @@ def score_post(tox: dict, cb: dict, emo: dict, fn: dict, lang: str = "en", conte
     thresholds = dict(SIGNAL_THRESHOLDS)
     if lang == "banglish":
         thresholds["toxicity"] = BANGLISH_TOXICITY_THRESHOLD
-        if tox.get("soft_only") and not FLAG_SOFT_TOXIC_TYPES:
-            # only trolling / political-chaos types detected -> keep it below the flag line
-            signals["toxicity"] = min(signals["toxicity"], thresholds["toxicity"] - 0.01)
+    # Banglish "soft only" toxicity (trolling / political criticism, no hard abuse type):
+    # keep the raw score visible in `signals`, but it may not flag, drive the harm score
+    # or enter the blend. Reported separately as `suppressed_toxicity`.
+    suppress_tox = lang == "banglish" and bool(tox.get("soft_only")) and not FLAG_SOFT_TOXIC_TYPES
 
     # A signal that was skipped/unavailable must not drag the blend down.
     available = dict(BLEND_WEIGHTS)
@@ -56,6 +57,8 @@ def score_post(tox: dict, cb: dict, emo: dict, fn: dict, lang: str = "en", conte
     if limited:
         for k in ("clickbait", "fake_news"):
             available.pop(k, None)
+    if suppress_tox:
+        available.pop("toxicity", None)
     # Comments: clickbait / fake-news are meaningless on a one-line reply
     # ("Thank You" scored 0.68 clickbait). Only toxicity + emotion count.
     if content_type == "comment":
@@ -93,4 +96,5 @@ def score_post(tox: dict, cb: dict, emo: dict, fn: dict, lang: str = "en", conte
 
     is_harmful = bool(reasons) if (limited or content_type == "comment") else (bool(reasons) or blend >= BLEND_THRESHOLD)
     return {"score": harmful_score, "is_harmful": is_harmful, "reasons": reasons,
-            "signals": signals, "limited": limited, "content_type": content_type, "heavy_emotion": heavy}
+            "signals": signals, "limited": limited, "content_type": content_type, "heavy_emotion": heavy,
+            "suppressed_toxicity": ({"type": tox.get("top_type"), "score": round(signals["toxicity"], 3)} if suppress_tox else None)}

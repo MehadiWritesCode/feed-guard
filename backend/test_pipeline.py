@@ -4,6 +4,12 @@ Shows every signal so you can see exactly why something is (not) flagged.
     python test_pipeline.py
 (loads toxic-bert etc., so the first line takes ~30s)
 """
+import sys
+try:  # Bangla text must print even when output is piped/redirected (Windows defaults to cp1252)
+    sys.stdout.reconfigure(encoding="utf-8")
+except Exception:
+    pass
+
 import logging
 logging.disable(logging.CRITICAL)
 
@@ -44,5 +50,8 @@ for ctype, text in SAMPLES:
     if "type_scores" in tox:  # Banglish: show the 3 strongest types so you can see WHY
         top3 = sorted(tox["type_scores"].items(), key=lambda kv: -kv[1])[:3]
         print(f"{'':25s}types: " + ", ".join(f"{k} {v:.2f}" for k, v in top3) + f" | soft_only={tox.get('soft_only')}")
+    if r.get("suppressed_toxicity"):
+        st = r["suppressed_toxicity"]
+        print(f"{'':25s}(soft toxic: {st['type']} {st['score']} -> NOT flagged)")
     for reason in r["reasons"]:
         print(f"{'':25s}-> {reason['label']} ({reason['score']})")

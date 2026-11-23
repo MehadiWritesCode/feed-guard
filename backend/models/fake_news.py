@@ -1,5 +1,6 @@
 import logging
 import os
+import re
 import joblib
 
 logger = logging.getLogger(__name__)
@@ -23,6 +24,34 @@ _EN_VEC_PATH = os.path.join(_MODELS_DIR, "fake_news_vectorizer_en.pkl")
 # Below this many words, TF-IDF has too little signal to trust (short captions,
 # one-line statuses, memes) -- these aren't news articles in the first place.
 _MIN_WORDS_FOR_ANALYSIS = 15
+
+# ---- News-likeness gate ------------------------------------------------------------
+# Both models were trained on NEWS ARTICLES (BanFakeNews / Reuters-style corpora): they learn
+# "does this read like an authentic news report?", not "is this claim true". On anything else
+# (a poem, a personal status, a prayer, a recipe) they are out of domain and answer with
+# arbitrary, overconfident probabilities -- a Bangla reflection got P(fake)=0.95 and a
+# "friends and tea" status got 0.99. So only score text that reads like a news REPORT:
+# it must contain at least FAKE_NEWS_MIN_CUES reporting cues. Set FAKE_NEWS_MIN_CUES=0 to disable.
+_MIN_CUES = int(os.getenv("FAKE_NEWS_MIN_CUES", "2"))
+
+_BN_CUES = (
+    "জানান", "জানিয়েছেন", "জানিয়েছে", "বলেন", "বলেছেন", "বলেছে", "জানা গেছে", "জানা যায়",
+    "অনুযায়ী", "সূত্র", "প্রতিবেদন", "বিবৃতি", "ঘোষণা", "অভিযোগ", "গ্রেপ্তার", "গ্রেফতার",
+    "নিহত", "আহত", "আদালত", "পুলিশ", "সরকার", "মন্ত্রণালয়", "উপদেষ্টা", "মন্ত্রী",
+    "সংবাদ সম্মেলন", "সাংবাদিক", "বৈঠক",
+)
+_EN_CUES_RE = re.compile(
+    r"\b(said|says|told|according to|reported|reports|announced|officials?|government|police|"
+    r"minister|president|court|spokesperson|statement|sources?)\b",
+    re.IGNORECASE,
+)
+
+
+def _news_cue_count(text: str, bengali: bool) -> int:
+    if bengali:
+        return sum(1 for c in _BN_CUES if c in text)
+    return len({m.group(0).lower() for m in _EN_CUES_RE.finditer(text)})
+
 
 # Bengali Unicode block: U+0980 - U+09FF
 _BENGALI_RANGE = ("\u0980", "\u09FF")
@@ -78,6 +107,10 @@ def predict(text: str) -> dict:
         return {"fake_news_score": 0.0, "note": "too_short_for_analysis"}
 
     use_bengali = _is_bengali(text)
+
+    if _MIN_CUES > 0 and _news_cue_count(text, use_bengali) < _MIN_CUES:
+        # Not written like a news report -> the model has nothing valid to say.
+        return {"fake_news_score": 0.0, "note": "not_news_like"}
 
     if use_bengali:
         model, vectorizer = _bn_model, _bn_vectorizer

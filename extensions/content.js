@@ -103,6 +103,8 @@ async function startSession() {
 
     if (!response.ok) {
       console.error("❌ Session start failed with status:", response.status);
+      uiState.backendError = `Session start failed (HTTP ${response.status}) — check the backend log`;
+      renderUI();
       return;
     }
 
@@ -110,7 +112,9 @@ async function startSession() {
     currentSessionId = data.session_id;
     sessionStartTime = Date.now();
     postsAnalyzed = 0; // Reset counters for new session
+    commentsAnalyzed = 0;
     harmfulCount = 0;
+    uiState.backendError = null;
 
     console.log("✅ Session started:", currentSessionId);
 
@@ -120,6 +124,9 @@ async function startSession() {
     });
   } catch (error) {
     console.error("❌ Session start error:", error);
+    uiState.backendError =
+      "Backend unreachable — is uvicorn running on localhost:8000?";
+    renderUI();
   } finally {
     sessionStarting = false;
   }
@@ -293,16 +300,22 @@ async function runJob({ el, text, fingerprint, type, preview }) {
     });
     if (!response.ok) {
       console.error("❌ Analysis request failed:", response.status);
+      uiState.backendError = `Analysis request failed (HTTP ${response.status}) — check the backend log`;
+      renderUI();
       delete el.dataset.feedguardDone; // allow retry
       return;
     }
     const data = await response.json();
+    uiState.backendError = null;
     resultCache.set(fingerprint, data);
     if (type === "post") postsAnalyzed++;
     else commentsAnalyzed++;
     handleResult(el, data, type, preview);
   } catch (error) {
     console.error("❌ Analysis error:", error);
+    uiState.backendError =
+      "Backend unreachable — is uvicorn running on localhost:8000?";
+    renderUI();
     delete el.dataset.feedguardDone;
   }
 }
@@ -322,11 +335,14 @@ function handleResult(el, data, type, preview) {
       `lang=${data.lang} | "${preview}"`,
   );
   chrome.storage.local.set({ feedguard_posts_analyzed: postsAnalyzed });
+  recordEvent(el, data, type, preview);
 
   if (!data.is_harmful) return;
 
   harmfulCount++;
   addWarningBadge(el, data, type);
+  highlightFlagged(el);
+  showToast(type, data, el);
 
   chrome.runtime.sendMessage({
     action: "updateStats",
@@ -418,6 +434,8 @@ function startObserver() {
     characterData: true,
   });
   console.log("👀 Observer started, monitoring for posts...");
+  ensureUI();
+  setInterval(renderUI, 2000); // keep status (login / backend) fresh
 
   // Listen for scroll events (Facebook loads posts dynamically)
   window.addEventListener(
@@ -431,6 +449,218 @@ function startObserver() {
   setInterval(scheduleScan, 5000);
 }
 
+// ================= On-page UI (Shadow DOM, so Facebook's CSS cannot touch it) =================
+// A small pill bottom-left shows status + counts; click it for the panel (what was found,
+// what was analysed, why something was skipped). Flagged items also pop a toast. This
+// replaces having to read the DevTools console.
+const uiState = {
+  backendError: null, // string | null
+  scan: {
+    found: 0,
+    posts: 0,
+    comments: 0,
+    offscreen: 0,
+    short: 0,
+    waiting: 0,
+    done: 0,
+    queued: 0,
+    at: 0,
+  },
+  events: [], // newest first, max 40
+  open: false,
+};
+let uiRoot = null;
+
+const UI_CSS = `
+:host { all: initial; }
+* { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+.wrap { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.pill { cursor: pointer; border: 0; border-radius: 999px; padding: 8px 14px; font-size: 12px; color: #fff;
+  background: #2e7d32; box-shadow: 0 2px 8px rgba(0,0,0,.35); }
+.pill.warn { background: #ef6c00; } .pill.err { background: #b71c1c; } .pill.flagged { outline: 2px solid #ffeb3b; }
+.panel { width: 360px; max-height: 60vh; overflow: auto; background: #1e1e1e; color: #eee; border-radius: 10px;
+  box-shadow: 0 4px 16px rgba(0,0,0,.5); padding: 12px; font-size: 12px; }
+.panel h4 { margin: 0 0 6px; font-size: 13px; }
+.status.ok { color: #81c784; } .status.warn { color: #ffb74d; } .status.err { color: #ef9a9a; }
+.scan { color: #aaa; margin: 6px 0 8px; line-height: 1.4; }
+.row { border-top: 1px solid #333; padding: 6px 0; cursor: pointer; }
+.row:hover { background: #2a2a2a; }
+.tag { display: inline-block; font-size: 10px; padding: 1px 6px; border-radius: 8px; margin-right: 6px; background: #424242; }
+.tag.flag { background: #c62828; } .tag.soft { background: #f9a825; color: #000; }
+.prev { color: #ccc; } .why { color: #ef9a9a; margin-top: 2px; } .meta { color: #888; margin-top: 2px; }
+.toasts { display: flex; flex-direction: column; gap: 8px; }
+.toast { width: 340px; background: #b71c1c; color: #fff; border-radius: 10px; padding: 10px 12px; font-size: 12px;
+  box-shadow: 0 4px 16px rgba(0,0,0,.5); position: relative; }
+.toast b { display: block; margin-bottom: 4px; padding-right: 18px; }
+.toast .x { position: absolute; top: 6px; right: 8px; cursor: pointer; background: none; border: 0; color: #fff; font-size: 14px; }
+.toast .go { margin-top: 6px; background: rgba(255,255,255,.2); border: 0; color: #fff; border-radius: 6px; padding: 3px 8px; cursor: pointer; }
+`;
+
+function h(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text; // textContent only: page text is untrusted
+  return e;
+}
+
+function ensureUI() {
+  if (uiRoot && uiRoot.host.isConnected) return;
+  if (!document.documentElement) return;
+  const host = document.createElement("div");
+  host.id = "feedguard-root";
+  host.style.cssText =
+    "all:initial;position:fixed;left:16px;bottom:16px;z-index:2147483647;";
+  uiRoot = host.attachShadow({ mode: "open" });
+  const style = document.createElement("style");
+  style.textContent = UI_CSS;
+  const wrap = h("div", "wrap");
+  wrap.id = "wrap";
+  const toasts = h("div", "toasts");
+  toasts.id = "toasts";
+  const panel = h("div", "panel");
+  panel.id = "panel";
+  panel.hidden = true;
+  const pill = h("button", "pill");
+  pill.id = "pill";
+  pill.addEventListener("click", () => {
+    uiState.open = !uiState.open;
+    renderUI();
+  });
+  wrap.append(toasts, panel, pill);
+  uiRoot.append(style, wrap);
+  document.documentElement.appendChild(host);
+  renderUI();
+}
+
+function getStatus() {
+  if (!currentUserId)
+    return {
+      cls: "warn",
+      text: "Not logged in — sign in at localhost:3000, then reload this tab",
+    };
+  if (uiState.backendError) return { cls: "err", text: uiState.backendError };
+  if (!currentSessionId) return { cls: "warn", text: "Starting session…" };
+  return { cls: "ok", text: "Active" };
+}
+
+function renderUI() {
+  ensureUI();
+  if (!uiRoot) return;
+  const st = getStatus();
+  const pill = uiRoot.getElementById("pill");
+  pill.className = "pill " + st.cls + (harmfulCount ? " flagged" : "");
+  pill.textContent = `🛡️ FeedGuard · ${postsAnalyzed + commentsAnalyzed} analyzed · ${harmfulCount} flagged`;
+
+  const panel = uiRoot.getElementById("panel");
+  panel.hidden = !uiState.open;
+  if (!uiState.open) return;
+  panel.replaceChildren();
+
+  panel.append(h("h4", "", "FeedGuard"));
+  panel.append(h("div", "status " + st.cls, "Status: " + st.text));
+
+  const s = uiState.scan;
+  let scanText = "No scan yet.";
+  if (s.at) {
+    scanText =
+      `Last scan: ${s.found} item(s) found (${s.posts} posts, ${s.comments} comments on screen) · ` +
+      `${s.offscreen} off-screen · ${s.short} too short · ${s.waiting} still loading · ${s.done} already done`;
+    if (s.found === 0)
+      scanText +=
+        " — NOTHING found on this page: Facebook's layout may not match the selectors.";
+  }
+  panel.append(h("div", "scan", scanText));
+  panel.append(
+    h(
+      "div",
+      "scan",
+      `Posts analysed: ${postsAnalyzed} · Comments analysed: ${commentsAnalyzed}`,
+    ),
+  );
+
+  if (!uiState.events.length)
+    panel.append(h("div", "meta", "Nothing analysed yet — scroll the feed."));
+  uiState.events.forEach((ev) => {
+    const row = h("div", "row");
+    const top = h("div");
+    top.append(h("span", "tag", ev.type));
+    if (ev.flagged) top.append(h("span", "tag flag", `FLAGGED ${ev.score}%`));
+    else if (ev.note) top.append(h("span", "tag soft", ev.note));
+    else top.append(h("span", "tag", "ok"));
+    row.append(top, h("div", "prev", ev.preview));
+    if (ev.reasons.length) row.append(h("div", "why", ev.reasons.join(" · ")));
+    row.append(
+      h(
+        "div",
+        "meta",
+        `${ev.lang || "?"} · ${new Date(ev.ts).toLocaleTimeString()}`,
+      ),
+    );
+    row.addEventListener("click", () => jumpTo(ev.el));
+    panel.append(row);
+  });
+}
+
+function jumpTo(el) {
+  if (!el || !document.contains(el)) return;
+  el.scrollIntoView({ behavior: "smooth", block: "center" });
+  const old = el.style.outline;
+  el.style.setProperty("outline", "3px solid #ffeb3b", "important");
+  setTimeout(() => (el.style.outline = old), 1800);
+}
+
+function recordEvent(el, data, type, preview) {
+  let note = "";
+  if (data.suppressed_toxicity) note = `soft: ${data.suppressed_toxicity.type}`;
+  else if (data.heavy_emotion) note = `heavy: ${data.heavy_emotion.emotion}`;
+  uiState.events.unshift({
+    ts: Date.now(),
+    el,
+    type,
+    preview,
+    flagged: !!data.is_harmful,
+    score: Math.round((data.score || 0) * 100),
+    reasons: (data.reasons || []).map(
+      (r) => `${r.label} ${Math.round(r.score * 100)}%`,
+    ),
+    note,
+    lang: data.lang,
+  });
+  if (uiState.events.length > 40) uiState.events.pop();
+  renderUI();
+}
+
+function highlightFlagged(el) {
+  el.style.setProperty("outline", "2px solid #d32f2f", "important");
+  el.style.setProperty("outline-offset", "-2px", "important");
+}
+
+function showToast(type, data, el) {
+  ensureUI();
+  if (!uiRoot) return;
+  const box = uiRoot.getElementById("toasts");
+  const t = h("div", "toast");
+  t.append(
+    h(
+      "b",
+      "",
+      `🚨 Harmful ${type} detected (${Math.round(data.score * 100)}%)`,
+    ),
+  );
+  (data.reasons || []).forEach((r) =>
+    t.append(h("div", "", `• ${r.label} — ${Math.round(r.score * 100)}%`)),
+  );
+  if (data.limited) t.append(h("div", "", "ℹ️ Limited analysis (Banglish)"));
+  const x = h("button", "x", "×");
+  x.addEventListener("click", () => t.remove());
+  const go = h("button", "go", "Show me");
+  go.addEventListener("click", () => jumpTo(el));
+  t.append(x, go);
+  box.append(t);
+  while (box.children.length > 3) box.removeChild(box.firstChild);
+  setTimeout(() => t.remove(), 15000);
+}
+
 // ---- Timing: only analyse posts that are (a) top-level, (b) near the viewport,
 // (c) whose text has stayed the same across two scans (fully rendered). ----
 const pendingFingerprints = new WeakMap(); // post -> fingerprint seen last scan
@@ -441,42 +671,85 @@ function isNearViewport(el) {
   return r.bottom > -h * 0.5 && r.top < h * 1.5; // one half-screen of margin
 }
 
-function scanExistingPosts() {
-  // Candidates: every [role="article"] (posts AND comments) + standalone post-message
-  // blocks (e.g. the photo/video viewer, where the main post is not an article).
-  const candidates = new Set(document.querySelectorAll('[role="article"]'));
+// Posts/comments are not always [role="article"] (it varies by Facebook layout and by page:
+// feed, photo viewer, reels ...). Collect several kinds of unit, then drop duplicates.
+function collectCandidates() {
+  const set = new Set(document.querySelectorAll('[role="article"]'));
   document
     .querySelectorAll(
       '[data-ad-preview="message"], [data-ad-comet-preview="message"]',
     )
-    .forEach((m) => {
-      if (!m.closest('[role="article"]')) candidates.add(m);
+    .forEach((m) => set.add(m));
+  document
+    .querySelectorAll('[aria-posinset], [data-pagelet^="FeedUnit"]')
+    .forEach((w) => {
+      if (
+        !w.querySelector('[role="article"]') &&
+        !w.closest('[role="article"]')
+      )
+        set.add(w);
     });
+  const list = Array.from(set);
+  // Articles are always kept (a comment article sits inside a post article on purpose).
+  // Any other kind of unit is dropped if a bigger unit already contains it.
+  return list.filter(
+    (c) =>
+      c.matches('[role="article"]') ||
+      !list.some((o) => o !== c && o.contains(c)),
+  );
+}
 
+function scanExistingPosts() {
+  const s = {
+    found: 0,
+    posts: 0,
+    comments: 0,
+    offscreen: 0,
+    short: 0,
+    waiting: 0,
+    done: 0,
+    queued: 0,
+    at: Date.now(),
+  };
   let needRescan = false;
 
-  candidates.forEach((el) => {
-    if (!isNearViewport(el)) return;
+  collectCandidates().forEach((el) => {
+    s.found++;
+    if (!isNearViewport(el)) {
+      s.offscreen++;
+      return;
+    }
 
     const type = el.matches('[role="article"]') ? getContentType(el) : "post";
+    s[type === "post" ? "posts" : "comments"]++;
     const text = extractContent(el, type);
     // Need real words: skip emoji-only / name-only / empty content
-    if (!text || text.length < MIN_LEN[type] || !/\p{L}/u.test(text)) return;
+    if (!text || text.length < MIN_LEN[type] || !/\p{L}/u.test(text)) {
+      s.short++;
+      return;
+    }
 
     const fingerprint = getTextFingerprint(text, type);
-    if (el.dataset.feedguardDone === fingerprint) return; // already handled
+    if (el.dataset.feedguardDone === fingerprint) {
+      s.done++;
+      return;
+    }
 
     // Require the same text on two consecutive scans -> finished rendering
     if (pendingFingerprints.get(el) !== fingerprint) {
       pendingFingerprints.set(el, fingerprint);
+      s.waiting++;
       needRescan = true;
       return;
     }
 
     el.dataset.feedguardDone = fingerprint;
+    s.queued++;
     enqueueAnalysis(el, text, fingerprint, type);
   });
 
+  uiState.scan = s;
+  renderUI();
   if (needRescan) scheduleScan();
 }
 

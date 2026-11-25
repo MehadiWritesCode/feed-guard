@@ -81,7 +81,7 @@ def score_post(tox: dict, cb: dict, emo: dict, fn: dict, lang: str = "en", conte
         "toxicity": "Toxic / hateful language",
         "clickbait": "Clickbait headline style",
         "negative_emotion": "Strong negative emotion ({})".format(emo.get("dominant_emotion")),
-        "fake_news": "Likely misleading / fake news",
+        "fake_news": "Writing style resembles misleading news (model estimate, not a fact-check)",
     }
     for k, v in sorted(signals.items(), key=lambda kv: -kv[1]):
         if k in FLAGGABLE and k in available and v >= thresholds[k]:

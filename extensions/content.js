@@ -162,6 +162,25 @@ const CHROME_RE = new RegExp(
   "i",
 );
 
+// Facebook injects hidden "Facebook Facebook Facebook ..." text to defeat scrapers, and
+// truncates long posts with "… See more". Neither is part of what the author wrote.
+const NOISE_RES = [
+  /(?:\bFacebook\b[\s·]*){3,}/gi,
+  /(?:…|\.{3})\s*See more\s*$/i,
+];
+
+function stripNoise(t) {
+  let s = t;
+  for (const re of NOISE_RES) s = s.replace(re, " ");
+  return s.replace(/[ \t]+/g, " ").trim();
+}
+
+// Repeated-word junk ("foo foo foo foo ...") is not text worth analysing
+function isGarbage(text) {
+  const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+  return words.length >= 8 && new Set(words).size / words.length < 0.3;
+}
+
 function isChromeLine(line) {
   return CHROME_RE.test(line.trim());
 }
@@ -170,7 +189,7 @@ function isChromeLine(line) {
 function cleanLines(raw, type, author) {
   let lines = (raw || "")
     .split(/\n+/)
-    .map((l) => l.trim())
+    .map((l) => stripNoise(l))
     .filter((l) => l && !isChromeLine(l));
   if (type === "comment" && lines.length > 1) {
     const first = lines[0].toLowerCase();
@@ -243,7 +262,7 @@ function extractContent(el, type) {
     (n) => !n.querySelector('div[dir="auto"], span[dir="auto"]'),
   );
   const parts = blocks
-    .map((n) => n.innerText.trim())
+    .map((n) => stripNoise(n.innerText.trim()))
     .filter((t) => t && !isChromeLine(t));
   if (parts.length) {
     const joined = parts.join(type === "comment" ? " " : "\n").trim();
@@ -724,7 +743,12 @@ function scanExistingPosts() {
     s[type === "post" ? "posts" : "comments"]++;
     const text = extractContent(el, type);
     // Need real words: skip emoji-only / name-only / empty content
-    if (!text || text.length < MIN_LEN[type] || !/\p{L}/u.test(text)) {
+    if (
+      !text ||
+      text.length < MIN_LEN[type] ||
+      !/\p{L}/u.test(text) ||
+      isGarbage(text)
+    ) {
       s.short++;
       return;
     }

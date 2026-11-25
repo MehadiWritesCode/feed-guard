@@ -87,7 +87,7 @@ def analyze_clickbait(payload: dict):
             "id": str(uuid.uuid4()),
             "session_id": session_id,
             "user_id": user_id,
-            "post_text": text[:500] if text else "",
+            "post_text": "",  # privacy: the post text is analysed live and never stored
             "clickbait_score": cb["clickbait_score"],
             "toxicity_score": tox["toxicity_score"],
             "emotion_label": emo["dominant_emotion"],

@@ -22,54 +22,38 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.calibration import CalibratedClassifierCV
 
 RANDOM_STATE = 42
-DATA_DIR = "data/bangla"
-TRAIN_PATH = os.path.join(DATA_DIR, "train_cleaned.csv")
-VAL_PATH = os.path.join(DATA_DIR, "val_cleaned.csv")
-TEST_PATH = os.path.join(DATA_DIR, "test_cleaned.csv")
+FAKE_LABEL = 0   # positive class we want to catch (0 = fake in this model)
 
-# Which label counts as the "positive" class we care about catching.
-# Dataset: 1 = real, 0 = fake. We optimize/select models on how well
-# they catch FAKE (0), since that's the whole point of this detector.
-FAKE_LABEL = 0
-
-
-def load_and_prepare(path):
-    df = pd.read_csv(path)
-    # Combine headline + content, same idea as the English script (title + text)
-    df["content"] = (df["Headline"].fillna("") + " " + df["Content"].fillna("")).str.strip()
-    df = df[df["content"].str.len() > 0].reset_index(drop=True)
-    # Collapse multi-class label to binary: 3 = authentic(1), everything else = fake(0)
-    df["label"] = df["Label"].apply(lambda x: 1 if x == 3 else 0)
-    return df
+CLEAN_DIR = "data/clean"   # age chalao: python prepare_all.py --data-dir data
+_TR = os.path.join(CLEAN_DIR, "fakenews_bn_train.csv")
+_EV = os.path.join(CLEAN_DIR, "fakenews_bn_test.csv")
+for _p in (_TR, _EV):
+    if not os.path.exists(_p):
+        raise FileNotFoundError(f"Missing {_p}. Run: python prepare_all.py --data-dir data")
 
 
-for p in (TRAIN_PATH, VAL_PATH, TEST_PATH):
-    if not os.path.exists(p):
-        raise FileNotFoundError(
-            f"Missing {p}. Place train_cleaned.csv, val_cleaned.csv, test_cleaned.csv "
-            f"inside {DATA_DIR}/ (from BanFakeNews-2.0)."
-        )
+def _load_clean(path):
+    d = pd.read_csv(path).dropna(subset=["content", "label"])
+    d["content"] = d["content"].astype(str)
+    # prepare_all.py: 1 = fake.  THIS model (and models/fake_news.py) uses 1 = real, 0 = fake -> flip
+    d["label"] = 1 - d["label"].astype(int)
+    return d.reset_index(drop=True)
 
-train_df = load_and_prepare(TRAIN_PATH)
-val_df = load_and_prepare(VAL_PATH)
-test_df = load_and_prepare(TEST_PATH)
 
-# We use train for fitting, and merge val+test as the held-out evaluation set
-# (dataset already comes pre-split, so we don't re-split ourselves)
-eval_df = pd.concat([val_df, test_df], ignore_index=True)
+train_df = _load_clean(_TR)
+eval_df = _load_clean(_EV)
+print(f"Loaded train={len(train_df)}  test={len(eval_df)}  (already cleaned + deduped + leak-free)")
+print(f"Train label balance (1=real, 0=fake):\n{train_df['label'].value_counts(normalize=True)}")
 
-print(f"Loaded train={len(train_df)}  eval(val+test)={len(eval_df)}")
-print(f"Train label balance:\n{train_df['label'].value_counts(normalize=True)}")
+X_train, y_train = train_df["content"], train_df["label"]
+X_test, y_test = eval_df["content"], eval_df["label"]
 print(
     f"NOTE: dataset is imbalanced ({train_df['label'].value_counts(normalize=True).max():.0%} "
     f"majority class) — accuracy alone is misleading. Selecting models on fake-class F1 instead.\n"
 )
 
-X_train, y_train = train_df["content"], train_df["label"]
-X_test, y_test = eval_df["content"], eval_df["label"]
-
 # TF-IDF — no stop_words="bengali" built into sklearn, so we skip stop word removal here
-vectorizer = TfidfVectorizer(max_features=5000, ngram_range=(1, 2))
+vectorizer = TfidfVectorizer(max_features=5000, ngram_range=(1, 2), token_pattern=r"\S+")
 X_train_vec = vectorizer.fit_transform(X_train)
 X_test_vec = vectorizer.transform(X_test)
 

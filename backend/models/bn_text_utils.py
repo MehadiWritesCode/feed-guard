@@ -2,18 +2,32 @@ import re
 import unicodedata
 
 _URL_RE = re.compile(r"(https?://\S+|www\.\S+)")
+_HTML_RE = re.compile(r"<[^>]+>")
 _PUNCT_RE = re.compile(r"[^\w\s\u0980-\u09FF]")  # keep Bangla block + word chars
 _MULTISPACE_RE = re.compile(r"\s+")
 _REPEAT_CHAR_RE = re.compile(r"(.)\1{2,}")  # 3+ same char in a row -> 2
+_BN_DIGITS = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
+# Sites insert ’ or ; inside words to dodge filters (জে’লা, কাঁ;টা) -> JOIN, don't split
+_INWORD_JUNK_RE = re.compile(r"(?<=[\u0980-\u09FF])[’'ʼ‘;`](?=[\u0980-\u09FF])")
+_AGO_RE = re.compile(r"\b\d+\s*(?:seconds?|minutes?|hours?|days?)\s+ago\b", re.I)
+_MONTHS = "জানুয়ারি|ফেব্রুয়ারি|মার্চ|এপ্রিল|মে|জুন|জুলাই|আগস্ট|সেপ্টেম্বর|অক্টোবর|নভেম্বর|ডিসেম্বর"
+_DATE_RE = re.compile(rf"\d{{1,2}}\s+(?:{_MONTHS}),?\s+\d{{4}}(?:\s+\d{{1,2}}:\d{{2}})?")
 
 
 def normalize_bn_text(text: str) -> str:
+    """MUST stay identical to clean_text() in prepare_all.py (train/serve sync)."""
     text = unicodedata.normalize("NFC", str(text))
+    # ZWNJ/ZWJ: REMOVE (not space) -- otherwise words split in half
+    text = text.replace("\u200c", "").replace("\u200d", "").replace("\ufeff", "").replace("\ufffd", "")
+    text = _HTML_RE.sub(" ", text)
     text = _URL_RE.sub(" ", text)
+    text = text.translate(_BN_DIGITS)
+    text = _INWORD_JUNK_RE.sub("", text)   # BEFORE punctuation strip
+    text = _AGO_RE.sub(" ", text)
+    text = _DATE_RE.sub(" ", text)
     text = _PUNCT_RE.sub(" ", text)
     text = _REPEAT_CHAR_RE.sub(r"\1\1", text)
-    text = _MULTISPACE_RE.sub(" ", text).strip()
-    return text
+    return _MULTISPACE_RE.sub(" ", text).strip()
 
 
 # --- Language routing: bn / banglish / en ------------------------------------

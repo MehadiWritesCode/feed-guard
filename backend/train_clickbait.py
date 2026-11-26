@@ -6,20 +6,28 @@ from sklearn.metrics import classification_report
 import joblib
 import os
 
-DATA_PATH = "data/clickbait_data.csv"
+CLEAN_DIR = "data/clean"   # age chalao: python prepare_all.py --data-dir data
+_TR = os.path.join(CLEAN_DIR, "clickbait_en_train.csv")
+_TE = os.path.join(CLEAN_DIR, "clickbait_en_test.csv")
+for _p in (_TR, _TE):
+    if not os.path.exists(_p):
+        raise FileNotFoundError(f"Missing {_p}. Run: python prepare_all.py --data-dir data")
 
-if not os.path.exists(DATA_PATH):
-    raise FileNotFoundError(
-        f"Place clickbait_data.csv at {DATA_PATH}. "
-        "Download from: https://www.kaggle.com/datasets/amananandrai/clickbait-dataset"
-    )
 
-df = pd.read_csv(DATA_PATH)
-df = df.dropna(subset=["headline", "clickbait"])
+def _load_clean(path):
+    d = pd.read_csv(path).dropna(subset=["content", "label"])
+    d["content"] = d["content"].astype(str)
+    d["label"] = d["label"].astype(int)
+    return d.reset_index(drop=True)
 
-X_train, X_test, y_train, y_test = train_test_split(
-    df["headline"], df["clickbait"], test_size=0.2, random_state=42
-)
+
+train_df = _load_clean(_TR)
+test_df = _load_clean(_TE)
+print(f"Loaded train={len(train_df)}  test={len(test_df)}  (already cleaned + deduped + leak-free)")
+print(f"Train label balance:\n{train_df['label'].value_counts(normalize=True)}")
+
+X_train, y_train = train_df["content"], train_df["label"]
+X_test, y_test = test_df["content"], test_df["label"]
 
 vectorizer = TfidfVectorizer(max_features=5000, ngram_range=(1, 2), stop_words="english")
 X_train_vec = vectorizer.fit_transform(X_train)

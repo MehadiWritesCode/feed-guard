@@ -3,6 +3,8 @@ import os
 import re
 import joblib
 
+from models.bn_text_utils import normalize_bn_text
+
 logger = logging.getLogger(__name__)
 
 _MODELS_DIR = os.path.dirname(__file__)
@@ -124,7 +126,11 @@ def predict(text: str) -> dict:
         return {"fake_news_score": 0.0, "note": f"{lang}_model_unavailable"}
 
     try:
-        vec = vectorizer.transform([text[:2000]])
+        model_text = text[:2000]
+        if lang == "bn":
+            # train_fake_news_bn.py trains on cleaned text + whitespace tokens -> same here
+            model_text = normalize_bn_text(model_text)
+        vec = vectorizer.transform([model_text])
 
         if hasattr(model, "predict_proba"):
             # label 1 = real, label 0 = fake -> P(fake) is the probability of class 0

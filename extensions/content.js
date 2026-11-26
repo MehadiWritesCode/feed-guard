@@ -507,6 +507,14 @@ const UI_CSS = `
 .tag { display: inline-block; font-size: 10px; padding: 1px 6px; border-radius: 8px; margin-right: 6px; background: #424242; }
 .tag.flag { background: #c62828; } .tag.soft { background: #f9a825; color: #000; }
 .prev { color: #ccc; } .why { color: #ef9a9a; margin-top: 2px; } .meta { color: #888; margin-top: 2px; }
+.scores { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.chip { font-size: 10px; padding: 1px 6px; border-radius: 8px; background: #333; color: #bbb; }
+.chip.hot { background: #c62828; color: #fff; font-weight: 600; }
+.chip.na { opacity: .5; }
+.hdr { display: flex; justify-content: space-between; align-items: center; }
+.clear { background: #424242; color: #eee; border: 0; border-radius: 6px; padding: 2px 8px; font-size: 11px; cursor: pointer; }
+.clear:hover { background: #616161; }
+.privacy { color: #888; font-size: 10px; margin-top: 6px; border-top: 1px solid #333; padding-top: 6px; }
 .toasts { display: flex; flex-direction: column; gap: 8px; }
 .toast { width: 340px; background: #b71c1c; color: #fff; border-radius: 10px; padding: 10px 12px; font-size: 12px;
   box-shadow: 0 4px 16px rgba(0,0,0,.5); position: relative; }
@@ -575,7 +583,15 @@ function renderUI() {
   if (!uiState.open) return;
   panel.replaceChildren();
 
-  panel.append(h("h4", "", "FeedGuard"));
+  const hdr = h("div", "hdr");
+  hdr.append(h("h4", "", "FeedGuard"));
+  const clearBtn = h("button", "clear", "Clear");
+  clearBtn.addEventListener("click", () => {
+    uiState.events.length = 0;
+    renderUI();
+  });
+  hdr.append(clearBtn);
+  panel.append(hdr);
   panel.append(h("div", "status " + st.cls, "Status: " + st.text));
 
   const s = uiState.scan;
@@ -607,6 +623,19 @@ function renderUI() {
     else if (ev.note) top.append(h("span", "tag soft", ev.note));
     else top.append(h("span", "tag", "ok"));
     row.append(top, h("div", "prev", ev.preview));
+    if (ev.chips && ev.chips.length) {
+      const scores = h("div", "scores");
+      ev.chips.forEach((c) =>
+        scores.append(
+          h(
+            "span",
+            "chip" + (c.hot ? " hot" : "") + (c.value === null ? " na" : ""),
+            `${c.label} ${c.value === null ? "n/a" : c.value + "%"}`,
+          ),
+        ),
+      );
+      row.append(scores);
+    }
     if (ev.reasons.length) row.append(h("div", "why", ev.reasons.join(" · ")));
     row.append(
       h(
@@ -618,6 +647,13 @@ function renderUI() {
     row.addEventListener("click", () => jumpTo(ev.el));
     panel.append(row);
   });
+  panel.append(
+    h(
+      "div",
+      "privacy",
+      "🔒 This list lives only in this tab's memory. Nothing is saved — it is cleared when you reload or close the tab.",
+    ),
+  );
 }
 
 function jumpTo(el) {
@@ -626,6 +662,37 @@ function jumpTo(el) {
   const old = el.style.outline;
   el.style.setProperty("outline", "3px solid #ffeb3b", "important");
   setTimeout(() => (el.style.outline = old), 1800);
+}
+
+const MAX_EVENTS = 50; // keep only the latest N analysed items in memory
+
+// The four signals shown per row. A signal is "n/a" when it does not apply
+// (clickbait / fake-news are meaningless on comments, unreliable on Banglish,
+// and fake-news is skipped for very short text). "hot" = this signal caused the flag.
+function buildChips(data, type) {
+  const sg = data.signals || {};
+  const hot = new Set((data.reasons || []).map((r) => r.type));
+  const pct = (v) => (typeof v === "number" ? Math.round(v * 100) : null);
+  const skipCbFn = type === "comment" || !!data.limited;
+  const fnSkipped = skipCbFn || !!(data.fake_news && data.fake_news.note);
+  return [
+    { label: "Toxicity", value: pct(sg.toxicity), hot: hot.has("toxicity") },
+    {
+      label: "Clickbait",
+      value: skipCbFn ? null : pct(sg.clickbait),
+      hot: hot.has("clickbait"),
+    },
+    {
+      label: "Neg. emotion",
+      value: pct(sg.negative_emotion),
+      hot: hot.has("negative_emotion"),
+    },
+    {
+      label: "Fake news",
+      value: fnSkipped ? null : pct(sg.fake_news),
+      hot: hot.has("fake_news"),
+    },
+  ];
 }
 
 function recordEvent(el, data, type, preview) {
@@ -639,13 +706,14 @@ function recordEvent(el, data, type, preview) {
     preview,
     flagged: !!data.is_harmful,
     score: Math.round((data.score || 0) * 100),
+    chips: buildChips(data, type),
     reasons: (data.reasons || []).map(
       (r) => `${r.label} ${Math.round(r.score * 100)}%`,
     ),
     note,
     lang: data.lang,
   });
-  if (uiState.events.length > 40) uiState.events.pop();
+  while (uiState.events.length > MAX_EVENTS) uiState.events.pop();
   renderUI();
 }
 

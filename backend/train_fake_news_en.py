@@ -17,29 +17,29 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.calibration import CalibratedClassifierCV
 
 RANDOM_STATE = 42
-DATA_PATH = "data/english/WELFake_Dataset.csv"
+CLEAN_DIR = "data/clean"   # age chalao: python prepare_all.py --data-dir data
+_TR = os.path.join(CLEAN_DIR, "fakenews_en_train.csv")
+_EV = os.path.join(CLEAN_DIR, "fakenews_en_test.csv")
+for _p in (_TR, _EV):
+    if not os.path.exists(_p):
+        raise FileNotFoundError(f"Missing {_p}. Run: python prepare_all.py --data-dir data")
 
-if not os.path.exists(DATA_PATH):
-    raise FileNotFoundError(
-        f"Missing {DATA_PATH}. Place WELFake_Dataset.csv inside data/english/ "
-        "(download from https://zenodo.org/record/4561253)."
-    )
 
-df = pd.read_csv(DATA_PATH)
+def _load_clean(path):
+    d = pd.read_csv(path).dropna(subset=["content", "label"])
+    d["content"] = d["content"].astype(str)
+    # prepare_all.py: 1 = fake.  THIS model (and models/fake_news.py) uses 1 = real, 0 = fake -> flip
+    d["label"] = 1 - d["label"].astype(int)
+    return d.reset_index(drop=True)
 
-# WELFake columns: unnamed index, title, text, label (0=fake, 1=real)
-df["content"] = (df["title"].fillna("") + " " + df["text"].fillna("")).str.strip()
-df = df[df["content"].str.len() > 0].reset_index(drop=True)
-df["label"] = df["label"].astype(int)
 
-print(f"Loaded {len(df)} articles")
-print(f"Label balance:\n{df['label'].value_counts(normalize=True)}")
+train_df = _load_clean(_TR)
+eval_df = _load_clean(_EV)
+print(f"Loaded train={len(train_df)}  test={len(eval_df)}  (already cleaned + deduped + leak-free)")
+print(f"Train label balance (1=real, 0=fake):\n{train_df['label'].value_counts(normalize=True)}")
 
-# WELFake is not pre-split, so we split it ourselves (same 80/20 as the old script)
-X_train, X_test, y_train, y_test = train_test_split(
-    df["content"], df["label"], test_size=0.2,
-    random_state=RANDOM_STATE, stratify=df["label"]
-)
+X_train, y_train = train_df["content"], train_df["label"]
+X_test, y_test = eval_df["content"], eval_df["label"]
 
 vectorizer = TfidfVectorizer(max_features=5000, ngram_range=(1, 2), stop_words="english")
 X_train_vec = vectorizer.fit_transform(X_train)

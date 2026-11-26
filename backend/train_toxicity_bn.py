@@ -19,58 +19,33 @@ from sklearn.ensemble import RandomForestClassifier, AdaBoostClassifier, Gradien
 from sklearn.calibration import CalibratedClassifierCV
 
 RANDOM_STATE = 42
-DATA_DIR = "data/bangla_hate"
-DATA_PATH = os.path.join(DATA_DIR, "bengali_hate_speech.csv")
-
-# The Kaggle "bengali-hate-speech-dataset" (naurosromim) ships a single CSV
-TEXT_COL_CANDIDATES = ["sentence", "text", "comment", "comments"]
-LABEL_COL_CANDIDATES = ["hate", "label", "Hate"]
-
-
-def _pick_column(df, candidates, kind):
-    for c in candidates:
-        if c in df.columns:
-            return c
-    raise KeyError(
-        f"Could not find a {kind} column in {DATA_PATH}. "
-        f"Columns found: {list(df.columns)}. "
-        f"Edit TEXT_COL_CANDIDATES/LABEL_COL_CANDIDATES in this script to match."
-    )
+CLEAN_DIR = "data/clean"   # age chalao: python prepare_all.py --data-dir data
+_TR = os.path.join(CLEAN_DIR, "hate_bn_train.csv")
+_TE = os.path.join(CLEAN_DIR, "hate_bn_test.csv")
+for _p in (_TR, _TE):
+    if not os.path.exists(_p):
+        raise FileNotFoundError(f"Missing {_p}. Run: python prepare_all.py --data-dir data")
 
 
-if not os.path.exists(DATA_PATH):
-    raise FileNotFoundError(
-        f"Missing {DATA_PATH}. Download the Kaggle dataset "
-        f"'naurosromim/bengali-hate-speech-dataset' and place the CSV at this path."
-    )
+def _load_clean(path):
+    d = pd.read_csv(path).dropna(subset=["content", "label"])
+    d["content"] = d["content"].astype(str)
+    d["label"] = d["label"].astype(int)
+    return d.reset_index(drop=True)
 
-df = pd.read_csv(DATA_PATH)
-text_col = _pick_column(df, TEXT_COL_CANDIDATES, "text")
-label_col = _pick_column(df, LABEL_COL_CANDIDATES, "label")
 
-df = df[[text_col, label_col]].rename(columns={text_col: "content", label_col: "label"})
-df["content"] = df["content"].astype(str).str.strip()
-
-# NEW: apply normalization before anything else
-df["content"] = df["content"].apply(normalize_bn_text)
-
-df = df[df["content"].str.len() > 0].reset_index(drop=True)
-df["label"] = df["label"].astype(int)  # 1 = hate/toxic, 0 = not
-
-print(f"Loaded {len(df)} rows")
-print(f"Label balance:\n{df['label'].value_counts(normalize=True)}")
-
-# Dataset comes as one file, so split it ourselves (80/20, stratified)
-train_df, test_df = train_test_split(
-    df, test_size=0.2, random_state=RANDOM_STATE, stratify=df["label"]
-)
+train_df = _load_clean(_TR)
+test_df = _load_clean(_TE)
+print(f"Loaded train={len(train_df)}  test={len(test_df)}  (already cleaned + deduped + leak-free)")
+print(f"Train label balance:\n{train_df['label'].value_counts(normalize=True)}")
 
 X_train, y_train = train_df["content"], train_df["label"]
 X_test, y_test = test_df["content"], test_df["label"]
 
+
 from scipy.sparse import hstack
 
-word_vectorizer = TfidfVectorizer(max_features=5000, ngram_range=(1, 2))
+word_vectorizer = TfidfVectorizer(max_features=5000, ngram_range=(1, 2), token_pattern=r"\S+")
 char_vectorizer = TfidfVectorizer(max_features=5000, ngram_range=(2, 5), analyzer="char_wb")
 
 X_train_word = word_vectorizer.fit_transform(X_train)

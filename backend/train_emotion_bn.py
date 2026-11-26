@@ -70,48 +70,32 @@ def load_one_csv(path):
     return out
 
 
-# Pick up whatever CSV(s) the user dropped in DATA_DIR (Train.csv, Val.csv,
-# Test.csv, or any other names/casing) and combine them — we do our own
-# stratified split below, so we don't need to respect the original split.
-csv_paths = sorted(glob.glob(os.path.join(DATA_DIR, "*.csv")))
+CLEAN_DIR = "data/clean"   # age chalao: python prepare_all.py --data-dir data
+_TR = os.path.join(CLEAN_DIR, "emotion_bn_train.csv")
+_TE = os.path.join(CLEAN_DIR, "emotion_bn_test.csv")
+for _p in (_TR, _TE):
+    if not os.path.exists(_p):
+        raise FileNotFoundError(f"Missing {_p}. Run: python prepare_all.py --data-dir data")
 
-if not csv_paths:
-    raise FileNotFoundError(
-        f"No CSV files found in {DATA_DIR}/. Download the Kaggle dataset "
-        f"'saifsust/emonoba' and place the CSV file(s) inside {DATA_DIR}/."
-    )
 
-print(f"Found {len(csv_paths)} CSV file(s): {csv_paths}")
-frames = [load_one_csv(p) for p in csv_paths]
-df = pd.concat(frames, ignore_index=True)
+def _load_clean(path):
+    d = pd.read_csv(path).dropna(subset=["content", "label"])
+    d["content"] = d["content"].astype(str)
+    return d.reset_index(drop=True)
 
-# NEW: same normalization used at serve time (bn_text_utils, shared with
-# toxicity.py / train_toxicity_bn.py) — keeps train/serve in sync.
-df["content"] = df["content"].apply(normalize_bn_text)
-df = df[df["content"].str.len() > 0].reset_index(drop=True)
 
-# Collapse multi-label -> single-label: keep only rows where exactly ONE
-# emotion is marked 1, so this stays a clean multi-class problem compatible
-# with emotion.py's predict_proba()-over-classes design (same as the
-# English dair-ai/emotion model).
-label_sum = df[LABEL_NAMES].sum(axis=1)
-df = df[label_sum == 1].reset_index(drop=True)
-df["label"] = df[LABEL_NAMES].idxmax(axis=1)
-
-print(f"Loaded {len(df)} single-label rows after filtering")
-print(f"Label balance:\n{df['label'].value_counts(normalize=True)}")
-
-# Dataset comes pre-combined from multiple files, split it ourselves (80/20, stratified)
-train_df, test_df = train_test_split(
-    df, test_size=0.2, random_state=RANDOM_STATE, stratify=df["label"]
-)
+train_df = _load_clean(_TR)
+test_df = _load_clean(_TE)
+print(f"Loaded train={len(train_df)}  test={len(test_df)}  (already cleaned + deduped + leak-free)")
+print(f"Train label balance:\n{train_df['label'].value_counts(normalize=True)}")
 
 X_train, y_train = train_df["content"], train_df["label"]
 X_test, y_test = test_df["content"], test_df["label"]
 
+
 from scipy.sparse import hstack
 
-word_vectorizer = TfidfVectorizer(max_features=5000, ngram_range=(1, 2))
+word_vectorizer = TfidfVectorizer(max_features=5000, ngram_range=(1, 2), token_pattern=r"\S+")
 char_vectorizer = TfidfVectorizer(max_features=5000, ngram_range=(2, 5), analyzer="char_wb")
 
 X_train_word = word_vectorizer.fit_transform(X_train)

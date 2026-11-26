@@ -19,78 +19,33 @@ from sklearn.ensemble import RandomForestClassifier, AdaBoostClassifier, Gradien
 from sklearn.calibration import CalibratedClassifierCV
 
 RANDOM_STATE = 42
-DATA_DIR = "data/bangla_clickbait"
-
-# BanglaBait (Kaggle: motaharmahtab/banglabait-bangla-clickbait-dataset) ships
-# headline + binary clickbait label. Column names vary slightly between
-# releases/splits, so we try a few candidates for each — same approach as
-# train_toxicity_bn.py / train_emotion_bn.py.
-TEXT_COL_CANDIDATES = ["headline", "title", "news_title", "text", "sentence"]
-LABEL_COL_CANDIDATES = ["label", "clickbait", "class", "is_clickbait"]
+CLEAN_DIR = "data/clean"   # age chalao: python prepare_all.py --data-dir data
+_TR = os.path.join(CLEAN_DIR, "clickbait_bn_train.csv")
+_TE = os.path.join(CLEAN_DIR, "clickbait_bn_test.csv")
+for _p in (_TR, _TE):
+    if not os.path.exists(_p):
+        raise FileNotFoundError(f"Missing {_p}. Run: python prepare_all.py --data-dir data")
 
 
-def _pick_column(columns_lower_map, candidates, kind):
-    for c in candidates:
-        if c in columns_lower_map:
-            return columns_lower_map[c]
-    raise KeyError(
-        f"Could not find a {kind} column. Candidates tried: {candidates}. "
-        f"Columns found: {list(columns_lower_map.values())}. "
-        f"Edit TEXT_COL_CANDIDATES/LABEL_COL_CANDIDATES in this script to match."
-    )
+def _load_clean(path):
+    d = pd.read_csv(path).dropna(subset=["content", "label"])
+    d["content"] = d["content"].astype(str)
+    d["label"] = d["label"].astype(int)
+    return d.reset_index(drop=True)
 
 
-def load_one_csv(path):
-    df = pd.read_csv(path)
-    columns_lower_map = {c.lower(): c for c in df.columns}
-
-    text_col = _pick_column(columns_lower_map, TEXT_COL_CANDIDATES, "text")
-    label_col = _pick_column(columns_lower_map, LABEL_COL_CANDIDATES, "label")
-
-    out = pd.DataFrame()
-    out["content"] = df[text_col].astype(str).str.strip()
-    out["label"] = pd.to_numeric(df[label_col], errors="coerce")
-    return out
-
-
-# Pick up whatever CSV(s) the user dropped in DATA_DIR and combine them — we
-# do our own stratified split below, so we don't need to respect any
-# original train/val/test split the dataset ships with.
-csv_paths = sorted(glob.glob(os.path.join(DATA_DIR, "*.csv")))
-
-if not csv_paths:
-    raise FileNotFoundError(
-        f"No CSV files found in {DATA_DIR}/. Download the Kaggle dataset "
-        f"'motaharmahtab/banglabait-bangla-clickbait-dataset' and place the "
-        f"CSV file(s) inside {DATA_DIR}/."
-    )
-
-print(f"Found {len(csv_paths)} CSV file(s): {csv_paths}")
-frames = [load_one_csv(p) for p in csv_paths]
-df = pd.concat(frames, ignore_index=True)
-
-# NEW: same normalization used at serve time (bn_text_utils, shared with
-# toxicity.py / emotion.py) — keeps train/serve in sync.
-df["content"] = df["content"].apply(normalize_bn_text)
-df = df[df["content"].str.len() > 0].reset_index(drop=True)
-
-df = df.dropna(subset=["label"]).reset_index(drop=True)
-df["label"] = df["label"].astype(int)  # 1 = clickbait, 0 = not
-
-print(f"Loaded {len(df)} rows")
-print(f"Label balance:\n{df['label'].value_counts(normalize=True)}")
-
-# Split ourselves (80/20, stratified)
-train_df, test_df = train_test_split(
-    df, test_size=0.2, random_state=RANDOM_STATE, stratify=df["label"]
-)
+train_df = _load_clean(_TR)
+test_df = _load_clean(_TE)
+print(f"Loaded train={len(train_df)}  test={len(test_df)}  (already cleaned + deduped + leak-free)")
+print(f"Train label balance:\n{train_df['label'].value_counts(normalize=True)}")
 
 X_train, y_train = train_df["content"], train_df["label"]
 X_test, y_test = test_df["content"], test_df["label"]
 
+
 from scipy.sparse import hstack
 
-word_vectorizer = TfidfVectorizer(max_features=5000, ngram_range=(1, 2))
+word_vectorizer = TfidfVectorizer(max_features=5000, ngram_range=(1, 2), token_pattern=r"\S+")
 char_vectorizer = TfidfVectorizer(max_features=5000, ngram_range=(2, 5), analyzer="char_wb")
 
 X_train_word = word_vectorizer.fit_transform(X_train)

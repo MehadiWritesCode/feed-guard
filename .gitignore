@@ -17,3 +17,5 @@ frontend/.next/
 backend/data
 
 backend/models/*.pkl
+backend/backup_old/
+.env

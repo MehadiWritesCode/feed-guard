@@ -8,7 +8,7 @@ import joblib
 
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.model_selection import train_test_split
-from sklearn.metrics import accuracy_score, classification_report
+from sklearn.metrics import accuracy_score, classification_report, f1_score
 
 from sklearn.linear_model import LogisticRegression
 from sklearn.neighbors import KNeighborsClassifier
@@ -130,7 +130,8 @@ models = {
     "Gradient Boosting": GradientBoostingClassifier(n_estimators=200, random_state=RANDOM_STATE),
 }
 
-results = {}
+results = {}   # macro-F1 (model selection)
+accs = {}      # accuracy (info only)
 trained = {}
 
 for name, model in models.items():
@@ -139,19 +140,21 @@ for name, model in models.items():
     model.fit(X_train_vec, y_train)
     preds = model.predict(X_test_vec)
     acc = accuracy_score(y_test, preds)
-    results[name] = acc
+    mf1 = f1_score(y_test, preds, average="macro", zero_division=0)
+    results[name] = mf1   # imbalanced data -> select by macro-F1, NOT accuracy
+    accs[name] = acc
     trained[name] = model
     print(f"===== {name} ({time.time() - t0:.1f}s) =====")
-    print(f"Accuracy: {acc:.4f}")
-    print(classification_report(y_test, preds, target_names=LABEL_NAMES))
+    print(f"Accuracy: {acc:.4f}   macro-F1: {mf1:.4f}")
+    print(classification_report(y_test, preds, zero_division=0))   # names = sorted classes (same order as model.classes_)
 
-print("\n===== Summary (best to worst) =====")
-for name, acc in sorted(results.items(), key=lambda x: -x[1]):
-    print(f"{name:30s} {acc:.4f}")
+print("\n===== Summary (best to worst, by macro-F1) =====")
+for name, f1v in sorted(results.items(), key=lambda x: -x[1]):
+    print(f"{name:30s} macro-F1={f1v:.4f}   accuracy={accs[name]:.4f}")
 
 best_name = max(results, key=results.get)
 best_model = trained[best_name]
-print(f"\n🏆 Best model: {best_name} ({results[best_name]:.4f} accuracy)")
+print(f"\n🏆 Best model: {best_name} (macro-F1={results[best_name]:.4f}, accuracy={accs[best_name]:.4f})")
 
 # emotion.py needs predict_proba for per-emotion scores; LinearSVC doesn't have one
 if not hasattr(best_model, "predict_proba"):
@@ -161,14 +164,16 @@ if not hasattr(best_model, "predict_proba"):
     calibrated.fit(X_train_vec, y_train)
     calib_preds = calibrated.predict(X_test_vec)
     calib_acc = accuracy_score(y_test, calib_preds)
-    print(f"Calibrated accuracy: {calib_acc:.4f} (uncalibrated was {results[best_name]:.4f}) ({time.time() - t0:.1f}s)")
+    print(f"Calibrated accuracy: {calib_acc:.4f} (uncalibrated was {accs[best_name]:.4f}) ({time.time() - t0:.1f}s)")
     best_model = calibrated
 
 os.makedirs("models", exist_ok=True)
 joblib.dump(best_model, "models/emotion_model_bn.pkl")
 # Save both vectorizers as a tuple so emotion.py can rebuild the same word+char feature space
 joblib.dump((word_vectorizer, char_vectorizer), "models/emotion_vectorizer_bn.pkl")
-joblib.dump(LABEL_NAMES, "models/emotion_labels_bn.pkl")
+# MUST be model.classes_ (alphabetical for string labels) -- emotion.py zips these with predict_proba columns
+joblib.dump(list(best_model.classes_), "models/emotion_labels_bn.pkl")
+print("Saved label order:", list(best_model.classes_))
 joblib.dump(best_name, "models/emotion_model_name_bn.pkl")
 
 print("✅ Saved models/emotion_model_bn.pkl, emotion_vectorizer_bn.pkl, emotion_labels_bn.pkl, emotion_model_name_bn.pkl")

@@ -21,7 +21,7 @@ BANGLISH_TOXICITY_THRESHOLD = float(os.getenv("TOXICITY_BANGLISH_THRESHOLD", "0.
 # Banglish comments that are only "trolling / political chaos" are NOT flagged by default.
 FLAG_SOFT_TOXIC_TYPES = os.getenv("FLAG_SOFT_TOXIC_TYPES", "0") == "1"
 BLEND_WEIGHTS = {"toxicity": 0.35, "clickbait": 0.25, "negative_emotion": 0.20, "fake_news": 0.20}
-BLEND_THRESHOLD = 0.45
+BLEND_THRESHOLD = 0.65
 # Signals that may raise a red warning. Negative emotion may NOT flag on its own: a sad,
 # scared or angry comment ("dollar er dam bere gelo, manush kosto korche") is not harmful
 # content. It is returned as `heavy_emotion` for mood tracking / a soft note instead.
@@ -79,7 +79,7 @@ def score_post(tox: dict, cb: dict, emo: dict, fn: dict, lang: str = "en", conte
     reasons = []
     labels = {
         "toxicity": "Toxic / hateful language",
-        "clickbait": "Clickbait headline style",
+        "clickbait": "Sensational headline style",
         "negative_emotion": "Strong negative emotion ({})".format(emo.get("dominant_emotion")),
         "fake_news": "Writing style resembles misleading news (model estimate, not a fact-check)",
     }

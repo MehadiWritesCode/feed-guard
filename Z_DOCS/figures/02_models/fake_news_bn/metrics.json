@@ -1,0 +1,53 @@
+{
+  "task": "binary",
+  "positive_class": "fake",
+  "n_test": 10630,
+  "prevalence": 0.1483,
+  "at_threshold_0_5": {
+    "accuracy": 0.9597,
+    "precision": 0.8806,
+    "recall": 0.8426,
+    "f1": 0.8612,
+    "macro_f1": 0.9188
+  },
+  "at_deployed_threshold": {
+    "threshold": 0.8,
+    "flagged_rate": 0.1351,
+    "precision": 0.9088,
+    "recall": 0.828
+  },
+  "roc_auc": 0.9707,
+  "pr_auc": 0.9287,
+  "tuned_threshold": 0.7873,
+  "accuracy_by_length": {
+    "1-3": {
+      "accuracy": null,
+      "n": 0
+    },
+    "4-5": {
+      "accuracy": null,
+      "n": 0
+    },
+    "6-10": {
+      "accuracy": 1.0,
+      "n": 3
+    },
+    "11-20": {
+      "accuracy": 1.0,
+      "n": 13
+    },
+    "21-50": {
+      "accuracy": 0.9194,
+      "n": 62
+    },
+    "50+": {
+      "accuracy": 0.9599,
+      "n": 10552
+    }
+  },
+  "top_features_csv": false,
+  "model": "fake_news_bn",
+  "title": "Bangla Fake News",
+  "algorithm": "ANN (MLP)",
+  "generated": "2026-12-03 11:22"
+}

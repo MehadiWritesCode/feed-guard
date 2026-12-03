@@ -1,0 +1,9 @@
+model,title,algorithm,task,n_test,accuracy,macro_f1,precision,recall,f1,roc_auc
+fake_news_en,English Fake News,ANN (MLP),binary,12626,0.933,0.9324,0.929,0.9228,0.9259,0.9821
+fake_news_bn,Bangla Fake News,ANN (MLP),binary,10630,0.9597,0.9188,0.8806,0.8426,0.8612,0.9707
+clickbait_en,English Clickbait,LogisticRegression,binary,6400,0.9472,0.9472,0.9575,0.9359,0.9466,0.9885
+clickbait_bn,Bangla Clickbait,Random Forest (Bagging),binary,2877,0.8273,0.7874,0.6873,0.7035,0.6953,0.8705
+hate_bn,Bangla Hate Speech,Logistic Regression,binary,5929,0.9044,0.8927,0.8546,0.8602,0.8574,0.9559
+emotion_bn,Bangla Emotion,Logistic Regression,multiclass,3788,0.6286,0.5155,,,,
+toxicity_banglish,Banglish Toxicity,LogisticRegression,binary,1517,0.9347,0.9347,0.9413,0.9276,0.9344,0.9846
+emotion_banglish,Banglish Emotion,LogisticRegression,multiclass,11616,0.5933,0.5897,,,,

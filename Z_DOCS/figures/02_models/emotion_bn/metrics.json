@@ -1,0 +1,102 @@
+{
+  "task": "multiclass",
+  "classes": [
+    "anger",
+    "fear",
+    "joy",
+    "love",
+    "sadness",
+    "surprise"
+  ],
+  "n_test": 3788,
+  "label_map": {
+    "anger": "sadness",
+    "fear": "fear",
+    "joy": "joy",
+    "love": "love",
+    "sadness": "anger",
+    "surprise": "surprise"
+  },
+  "at_threshold_0_5": {
+    "accuracy": 0.6286,
+    "macro_f1": 0.5155,
+    "weighted_f1": 0.6405
+  },
+  "per_class": {
+    "anger": {
+      "precision": 0.7702,
+      "recall": 0.7304,
+      "f1": 0.7497,
+      "support": 968
+    },
+    "fear": {
+      "precision": 0.2319,
+      "recall": 0.3478,
+      "f1": 0.2783,
+      "support": 46
+    },
+    "joy": {
+      "precision": 0.7572,
+      "recall": 0.6312,
+      "f1": 0.6885,
+      "support": 1502
+    },
+    "love": {
+      "precision": 0.4601,
+      "recall": 0.5561,
+      "f1": 0.5036,
+      "support": 446
+    },
+    "sadness": {
+      "precision": 0.551,
+      "recall": 0.5803,
+      "f1": 0.5653,
+      "support": 679
+    },
+    "surprise": {
+      "precision": 0.2305,
+      "recall": 0.4626,
+      "f1": 0.3077,
+      "support": 147
+    }
+  },
+  "roc_auc_ovr": {
+    "anger": 0.933526390598441,
+    "fear": 0.85431529291474,
+    "joy": 0.8615741857167987,
+    "love": 0.8565478634474133,
+    "sadness": 0.866619359160137,
+    "surprise": 0.8591550874675605
+  },
+  "accuracy_by_length": {
+    "1-3": {
+      "accuracy": 0.7013,
+      "n": 472
+    },
+    "4-5": {
+      "accuracy": 0.6291,
+      "n": 844
+    },
+    "6-10": {
+      "accuracy": 0.6265,
+      "n": 1245
+    },
+    "11-20": {
+      "accuracy": 0.5903,
+      "n": 842
+    },
+    "21-50": {
+      "accuracy": 0.6233,
+      "n": 361
+    },
+    "50+": {
+      "accuracy": 0.7083,
+      "n": 24
+    }
+  },
+  "top_features_csv": true,
+  "model": "emotion_bn",
+  "title": "Bangla Emotion",
+  "algorithm": "Logistic Regression",
+  "generated": "2026-12-03 11:22"
+}

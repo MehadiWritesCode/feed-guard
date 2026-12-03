@@ -1,0 +1,91 @@
+﻿class,feature,weight
+anger,lage nai,3.7554
+anger,sorkarer amle,3.3848
+anger,jamin,2.8863
+anger,prothom alo,2.5266
+anger,bom,2.3911
+anger,valo chilo,2.3908
+anger,visi,2.2837
+anger,nirmom,2.2618
+anger,ana hok,2.2504
+anger,jonjo kon,2.219
+anger,hasche,2.2101
+anger,dekhlen,2.2073
+anger,chot kore,2.1817
+anger,mis,2.1772
+anger,salar,2.1429
+disgust,ucit chil,2.8278
+disgust,komento ta,2.6942
+disgust,sumon,2.6788
+disgust,abegi,2.6731
+disgust,ukil,2.607
+disgust,bolar nei,2.4874
+disgust,amader deshe,2.4713
+disgust,mp,2.432
+disgust,shalinta,2.3851
+disgust,ei pulisher,2.3424
+disgust,joj,2.3273
+disgust,natok,2.3131
+disgust,kora chil,2.1962
+disgust,kichu kichu,2.1891
+disgust,borishal,2.1807
+fear,bodh,5.5823
+fear,voy,4.7301
+fear,voyer,3.8671
+fear,bhai apni,3.6822
+fear,shiure,3.4023
+fear,onuvob,3.3184
+fear,ami kebol,3.3137
+fear,opekkha korche,3.2833
+fear,noy ki,3.2701
+fear,dekha jak,3.2061
+fear,desh desher,3.1792
+fear,gorila,3.1767
+fear,ta bolte,3.0938
+fear,amra shobai,3.0808
+fear,voy peye,3.0429
+joy,valo laglo,3.7351
+joy,ke ke,3.6346
+joy,ha ha,3.2521
+joy,gol,3.2009
+joy,jos,3.0454
+joy,bos,2.7467
+joy,salam,2.6736
+joy,dekhte cai,2.6461
+joy,mohot,2.5777
+joy,khali samne,2.4638
+joy,lav iu,2.3833
+joy,ki korte,2.3451
+joy,khushite,2.3397
+joy,shuv kamna,2.3351
+joy,haste,2.3249
+sadness,or baba,2.8176
+sadness,manush ta,2.7579
+sadness,baje,2.6566
+sadness,manushta,2.6392
+sadness,baler,2.519
+sadness,laglo na,2.4348
+sadness,kanna korchi,2.4202
+sadness,pagol chagol,2.3932
+sadness,pore ar,2.393
+sadness,mone porche,2.3444
+sadness,ektu kom,2.3365
+sadness,diye mere,2.3242
+sadness,kotha mone,2.3078
+sadness,bal,2.3008
+sadness,bhai eta,2.2733
+surprise,obak,5.6335
+surprise,amp,3.1856
+surprise,ghonta,3.1708
+surprise,ashchorjo,3.1666
+surprise,mojar,3.1269
+surprise,tai bole,2.9941
+surprise,opekkha korte,2.9928
+surprise,na kintu,2.9273
+surprise,ekti,2.8596
+surprise,arti,2.8148
+surprise,oh,2.7367
+surprise,di,2.7339
+surprise,agamikal,2.6515
+surprise,nibondhon korun,2.6156
+surprise,baji,2.5636

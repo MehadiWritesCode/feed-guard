@@ -1,0 +1,112 @@
+{
+  "task": "binary",
+  "positive_class": "toxic",
+  "n_test": 1517,
+  "prevalence": 0.501,
+  "at_threshold_0_5": {
+    "accuracy": 0.9347,
+    "precision": 0.9413,
+    "recall": 0.9276,
+    "f1": 0.9344,
+    "macro_f1": 0.9347
+  },
+  "at_deployed_threshold": {
+    "threshold": 0.7,
+    "flagged_rate": 0.4245,
+    "precision": 0.9876,
+    "recall": 0.8368
+  },
+  "roc_auc": 0.9846,
+  "pr_auc": 0.9863,
+  "tuned_threshold": null,
+  "accuracy_by_length": {
+    "1-3": {
+      "accuracy": 0.931,
+      "n": 145
+    },
+    "4-5": {
+      "accuracy": 0.9147,
+      "n": 211
+    },
+    "6-10": {
+      "accuracy": 0.9426,
+      "n": 645
+    },
+    "11-20": {
+      "accuracy": 0.9303,
+      "n": 416
+    },
+    "21-50": {
+      "accuracy": 0.9556,
+      "n": 90
+    },
+    "50+": {
+      "accuracy": 0.9,
+      "n": 10
+    }
+  },
+  "top_features_csv": true,
+  "toxic_types": {
+    "macro_f1": 0.6678,
+    "per_type": {
+      "Vulgar-based": {
+        "precision": 0.7838,
+        "recall": 0.8286,
+        "f1": 0.8056,
+        "support": 245
+      },
+      "Religious-Hostility": {
+        "precision": 0.8764,
+        "recall": 0.7429,
+        "f1": 0.8041,
+        "support": 105
+      },
+      "Troll-based": {
+        "precision": 0.3804,
+        "recall": 0.4516,
+        "f1": 0.413,
+        "support": 155
+      },
+      "Insult-based": {
+        "precision": 0.5174,
+        "recall": 0.5878,
+        "f1": 0.5503,
+        "support": 279
+      },
+      "Loathe-based": {
+        "precision": 0.4343,
+        "recall": 0.5509,
+        "f1": 0.4857,
+        "support": 216
+      },
+      "Threat-based": {
+        "precision": 0.6629,
+        "recall": 0.7484,
+        "f1": 0.703,
+        "support": 155
+      },
+      "Race-based": {
+        "precision": 0.7727,
+        "recall": 0.7312,
+        "f1": 0.7514,
+        "support": 93
+      },
+      "Sexual-based": {
+        "precision": 0.6951,
+        "recall": 0.7991,
+        "f1": 0.7435,
+        "support": 214
+      },
+      "Political-Chaos": {
+        "precision": 0.7205,
+        "recall": 0.7891,
+        "f1": 0.7532,
+        "support": 147
+      }
+    }
+  },
+  "model": "toxicity_banglish",
+  "title": "Banglish Toxicity",
+  "algorithm": "LogisticRegression",
+  "generated": "2026-12-03 11:31"
+}

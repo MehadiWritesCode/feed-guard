@@ -49,21 +49,22 @@ There is also a shared **Database** (Supabase / Postgres) that all data flows in
 
 ---
 
-## The 5 signals, and how they handle two languages
+## The 5 signals, and how they handle three language paths
 
-Each analyzed post is scored by these signals. Every one of them (except Sentiment)
-checks the script of the text first, then routes to a separate English model or a
-separate Bangla model:
+Each analyzed post or comment is scored by these signals. The backend first detects the
+language path of the text (`bn` = Bangla script, `banglish` = romanized Bangla, `en` =
+English) and routes to the matching model:
 
-| Signal    | English model                                                                      | Bangla model                                   |
-| --------- | ---------------------------------------------------------------------------------- | ---------------------------------------------- |
-| Toxicity  | `unitary/toxic-bert` (pretrained, downloaded from HuggingFace)                     | Self-trained TF-IDF (word + char) + classifier |
-| Clickbait | Self-trained TF-IDF + Logistic Regression                                          | Self-trained TF-IDF (word + char) + classifier |
-| Emotion   | Self-trained TF-IDF + Logistic Regression                                          | Self-trained TF-IDF (word + char) + classifier |
-| Fake News | Self-trained TF-IDF + classifier                                                   | Self-trained TF-IDF + classifier               |
-| Sentiment | Calculated from the Emotion result — no separate model, no language routing needed |
+| Signal    | English                                  | Bangla (script)                     | Banglish (romanized)                         |
+| --------- | ---------------------------------------- | ----------------------------------- | -------------------------------------------- |
+| Toxicity  | `unitary/toxic-bert` (pretrained)        | Self-trained, Logistic Regression   | Self-trained: toxic/not + 9 toxic types      |
+| Clickbait | Self-trained, Logistic Regression        | Self-trained, Random Forest         | not supported                                |
+| Emotion   | Self-trained, Logistic Regression        | Self-trained, Logistic Regression   | Self-trained, Logistic Regression            |
+| Fake News | Self-trained, ANN (MLP)                  | Self-trained, ANN (MLP)             | not supported                                |
+| Sentiment | Calculated from the Emotion result: no separate model |||
 
-See `ML-MODELS.md` for full detail on every model, dataset, and accuracy number.
+See `ML-MODELS.md` for full detail on every model, dataset, and accuracy number, and
+`DATA-PIPELINE.md` for how the training data was cleaned.
 
 ---
 
@@ -96,9 +97,13 @@ Here is what happens when you scroll Facebook with FeedGuard installed:
    - sentiment.py  → calculated from the emotion result (no separate model)
    - fake_news.py  → self-trained model, English or Bangla version
 
-7. The backend combines these into one "harmful_score":
-   harmful_score = 0.25 × clickbait + 0.35 × toxicity + 0.2 × negative_emotion + 0.2 × fake_news
-   → It decides is_harmful (true if harmful_score > 0.6).
+7. `scoring.py` decides whether to flag the text and why:
+   → it is flagged if ANY of toxicity (≥ 0.70), clickbait (≥ 0.80) or fake news (≥ 0.80)
+     reaches its own threshold, or if the weighted blend of the signals reaches 0.45.
+     Strong negative emotion alone never flags; it is only reported.
+   → comments are judged on toxicity and emotion only; Banglish needs one clearly strong
+     signal. Every flag comes with human-readable "reasons".
+   (Details: ML-MODELS.md → "How signals combine".)
    → It saves the result to the "analyzed_posts" table in the database
      (the fake_news score is used in the formula but is NOT saved to the database —
      it is calculated fresh on every request).
@@ -154,3 +159,11 @@ Here is what happens when you scroll Facebook with FeedGuard installed:
 - Model files (`.pkl`) are excluded from git by `.gitignore` — if you get this
   project as a zip/export instead of cloning the repo, double-check that all the
   `.pkl` files in `backend/models/` actually came with it (see `TROUBLESHOOTING.md`).
+- **Fake news is a writing-style estimate, not a fact-check**, and it only runs on
+  news-like text (15+ words and at least two news-reporting cues).
+- **Text inside images is not analyzed.** The extension reads page text only, so quote
+  cards and news cards with no caption are counted as "too short".
+- The models were trained on **public datasets**, so accuracy on real Facebook feeds is
+  lower than the test-set numbers. Some signals are weaker than others (Bangla emotion
+  `fear`/`surprise`, Bangla clickbait labels are "sensational style"); see
+  `ML-MODELS.md` → "Limitations".

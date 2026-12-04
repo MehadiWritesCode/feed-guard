@@ -175,6 +175,107 @@ manager, a different working directory), update `toxicity.py` to use the same
 
 ---
 
+## `ModuleNotFoundError: No module named 'matplotlib'` (or `openpyxl`)
+
+**Cause:** `generate_reports.py` draws graphs with `matplotlib`, and the Banglish scripts
+read `.xlsx` files with `openpyxl`. Neither is needed to run the backend, so they are not
+in `requirements.txt`.
+
+**Fix:** `pip install matplotlib openpyxl`.
+
+---
+
+## `ArrowInvalid: Invalid regular expression: invalid escape sequence: \u`
+
+**Cause:** newer versions of pandas keep text in an Arrow-backed format whose regex engine
+does not understand `\u0980-\u09FF` ranges. Any `df["col"].str.contains(...)` /
+`.str.replace(..., regex=True)` using a Bangla range fails.
+
+**Fix:** the current `prepare_all.py` and `data_audit.py` run these checks with Python's
+own `re` (via `.map`). If you write new code that touches Bangla ranges, do the same.
+
+---
+
+## Emotion labels look swapped (anger shown for sadness, or similar)
+
+**Cause:** the label file `models/emotion_labels_bn.pkl` must list names in exactly the
+same order as the model's `classes_`; the app pairs the two. Also, the Bangla emotion
+dataset's `Anger` and `Sadness` column names are swapped (see `DATA-PIPELINE.md` →
+"Anger / Sadness swap").
+
+**Check:**
+
+```bash
+python -c "import joblib; m=joblib.load('models/emotion_model_bn.pkl'); print(list(m.classes_)); print(joblib.load('models/emotion_labels_bn.pkl'))"
+```
+
+Then test "মন খুব খারাপ" (should be sadness) and an abusive sentence (should be anger).
+Do **not** relabel by hand after a retrain that already used the swap fix: it would flip
+them back.
+
+---
+
+## Fake news is always `0.0` with a note `not_news_like` or `too_short_for_analysis`
+
+**Cause:** this is intentional. The score is only computed for texts with at least 15
+words and at least two news-reporting cues (`পুলিশ`, `জানিয়েছেন`, `অভিযোগ`, `said`, ...). Status
+updates, memes and essays are skipped.
+
+**Fix / test:** use a real news paragraph, or set the environment variable
+`FAKE_NEWS_MIN_CUES=0` to switch the cue check off (not recommended for real use).
+
+---
+
+## A harmless post was flagged and the warning shows no reason
+
+**Cause:** no single signal reached its threshold; the flag came from the weighted blend
+(`BLEND_THRESHOLD = 0.45` in `backend/scoring.py`). Three mid-level scores can add up.
+
+**Fix:** raise `BLEND_THRESHOLD` (0.65 is a reasonable start) and test on posts you
+labelled yourself. Every flag from a single strong signal does show a reason.
+
+---
+
+## The panel says "1 too short" for a post that clearly has content
+
+**Cause:** the post's text is inside an **image** (quote card, news card). The extension
+reads page text only, so there is nothing to analyze.
+
+---
+
+## After retraining, Bangla results look strange
+
+**Cause (usual):** the `.pkl` files and the text cleaner no longer match. The cleaner
+(`models/bn_text_utils.py`) and the tokenizer settings are baked into how the models were
+trained.
+
+**Fix:** retrain **all four** Bangla models together (fake news, clickbait, emotion, hate)
+after any change to `bn_text_utils.py`. To go back to the previous models, restore the
+matching `.pkl` files, their `emotion_labels_bn.pkl`, and the old `bn_text_utils.py` and
+`fake_news.py` from your `backup_old/` folder.
+
+---
+
+## `generate_reports.py` prints `SKIP`, `AUC < 0.5` or `ERROR`
+
+- `SKIP: ... test` or `SKIP: models/...` → run `prepare_all.py` first, or the model file is
+  missing (train it).
+- `AUC < 0.5` → the labels are inverted somewhere. Check the label conventions in
+  `DATA-PIPELINE.md`.
+- Banglish models: if you retrained them with the current code, add
+  `--banglish-normalizer current`.
+
+---
+
+## `git status` lists `.env` or `.pkl` files
+
+**Cause:** they were committed before `.gitignore` covered them.
+
+**Fix:** `git rm --cached <file>` (the file stays on disk), commit, and **rotate any key
+that was in a committed `.env`**: older commits still hold it.
+
+---
+
 ## General debugging tips
 
 - **Backend:** watch the terminal running `python main.py` — every endpoint prints

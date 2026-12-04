@@ -76,7 +76,7 @@ One row = one Facebook post that was scanned by the AI models.
 | `toxicity_score`  | number    | 0 to 1 — how toxic the post's language is                                       |
 | `emotion_label`   | text      | The dominant emotion detected (e.g. "sadness", "joy")                           |
 | `sentiment_score` | number    | positive score minus negative score (can be negative)                           |
-| `is_harmful`      | boolean   | true/false — did the combined score cross the harmful threshold?                |
+| `is_harmful`      | boolean   | true/false — did a signal cross its threshold, or the blend cross 0.45? (`scoring.py`) |
 | `political_bias`  | number    | Reserved column for a **future** feature (not built yet — always empty for now) |
 | `created_at`      | timestamp | When this row was saved                                                         |
 
@@ -85,8 +85,8 @@ One row = one Facebook post that was scanned by the AI models.
 > there, but no code currently fills it in.
 
 > ⚠️ Note: the backend now also calculates a **fake news score** for every post
-> (see `ML-MODELS.md` and `BACKEND-API.md`), and it's part of the `harmful_score`
-> formula — but there is **no `fake_news_score` column in this table**. `main.py`
+> (see `ML-MODELS.md` and `BACKEND-API.md`), and it can trigger a flag
+> (see `scoring.py`) — but there is **no `fake_news_score` column in this table**. `main.py`
 > computes it fresh on every `/analyze/clickbait` request and returns it in the
 > response, but never writes it to `analyzed_posts`. If you want fake-news history
 > to show up in the weekly report or dashboard later, this table will need a new

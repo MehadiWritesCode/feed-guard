@@ -7,16 +7,28 @@ backend/
 ├── config.py
 ├── database.py
 ├── main.py
+├── scoring.py                     (decides what gets flagged, and why)
 ├── requirements.txt
+├── prepare_all.py                 (cleans every dataset -> data/clean/)
+├── data_audit.py                  (audit report for one dataset)
+├── generate_reports.py            (graphs + metrics for every model)
+├── evaluate.py                    (legacy evaluator, see below)
+├── test_pipeline.py, test_gate.py (quick manual checks, no server needed)
 ├── train_clickbait.py
 ├── train_clickbait_bn.py
 ├── train_emotion.py
 ├── train_emotion_bn.py
+├── train_emotion_banglish.py
 ├── train_fake_news_en.py
 ├── train_fake_news_bn.py
 ├── train_toxicity_bn.py
+├── train_toxicity_banglish.py
 ├── data/                          (gitignored — not in a fresh clone/zip)
+│   └── clean/                     (written by prepare_all.py)
+├── backup_old/                    (your own .pkl backup, gitignored)
+├── eval_outputs/                  (legacy graphs; now moved to Z_DOCS/figures/)
 └── models/
+    ├── _init_.py└── models/
     ├── _init_.py
     ├── bn_text_utils.py
     ├── clickbait.py
@@ -45,7 +57,14 @@ backend/
     ├── toxicity.py
     ├── toxicity_model_bn.pkl
     ├── toxicity_vectorizer_bn.pkl
-    └── toxicity_model_name_bn.pkl
+    ├── toxicity_model_name_bn.pkl
+    ├── toxicity_model_banglish.pkl
+    ├── toxicity_types_model_banglish.pkl
+    ├── toxicity_vectorizer_banglish.pkl
+    ├── toxicity_labels_banglish.pkl
+    ├── emotion_model_banglish.pkl
+    ├── emotion_vectorizer_banglish.pkl
+    └── emotion_labels_banglish.pkl
 ```
 
 > ⚠️ **`.pkl` files are gitignored** (`backend/models/*.pkl` in the root
@@ -123,6 +142,32 @@ easier when reading the terminal.
 
 ---
 
+## `scoring.py`
+
+**Purpose:** turns the four model scores into the final decision: flagged or not, with a
+list of reasons. `main.py` calls `score_post(tox, cb, emo, fn, lang, content_type)` for
+every request.
+
+**Rules (all tunable at the top of the file):**
+
+- Flag if **any** of toxicity (≥ 0.70, Banglish 0.80), clickbait (≥ 0.80) or fake news
+  (≥ 0.80) reaches its own threshold, **or** the weighted blend reaches
+  `BLEND_THRESHOLD` (0.45). Blend weights: toxicity 0.35, clickbait 0.25, negative
+  emotion 0.20, fake news 0.20, re-normalised over the signals that are available.
+- Negative emotion never flags on its own; it is returned as `heavy_emotion`.
+- `content_type = "comment"`: only toxicity and emotion count. `lang = "banglish"`: the
+  clickbait and fake-news signals are dropped and only a clearly strong single signal
+  flags (no blend). Banglish "soft" toxic types (trolling, political chaos) do not flag
+  unless `FLAG_SOFT_TOXIC_TYPES=1`.
+- A skipped fake-news score or an unreliable emotion does not drag the blend down.
+- The returned `score` is `max(blend, 0.9 × strongest flaggable signal)`; `reasons` lists
+  every signal that crossed its threshold. A flag without reasons came from the blend.
+
+The old formula (`... > 0.6`) is gone: no single signal could add more than 0.35, so even
+a 100% toxic post was never flagged.
+
+---
+
 ## `requirements.txt`
 
 **Purpose:** Lists every Python package the backend needs, with exact or minimum
@@ -151,49 +196,72 @@ pip install -r requirements.txt
 
 ## Training scripts (`train_*.py`)
 
-These are all **one-time, manual scripts** — you run each one yourself with
+These are all **one-time, manual scripts**: you run each one yourself with
 `python train_xxx.py` to (re)build a model. None of them run automatically when the
 server starts. Every one of them saves its output straight into `backend/models/`.
+The full procedure is in `TRAINING-GUIDE.md`.
 
-| Script                  | Builds                  | Input data expected at                    |
-| ----------------------- | ----------------------- | ----------------------------------------- |
-| `train_clickbait.py`    | English clickbait model | `data/clickbait_data.csv` (Kaggle)        |
-| `train_clickbait_bn.py` | Bangla clickbait model  | `data/` (BanglaBait-style dataset)        |
-| `train_emotion.py`      | English emotion model   | downloads `dair-ai/emotion` automatically |
-| `train_emotion_bn.py`   | Bangla emotion model    | `data/` (EmoNoBa-style dataset)           |
-| `train_fake_news_en.py` | English fake news model | `data/english/WELFake_Dataset.csv`        |
-| `train_fake_news_bn.py` | Bangla fake news model  | `data/` (Bangla fake news dataset)        |
-| `train_toxicity_bn.py`  | Bangla toxicity model   | `data/bengali_hate_speech.csv` (Kaggle)   |
+| Script                       | Builds                              | Reads                                       |
+| ---------------------------- | ----------------------------------- | ------------------------------------------- |
+| `train_clickbait.py`         | English clickbait model             | `data/clean/clickbait_en_{train,test}.csv`  |
+| `train_clickbait_bn.py`      | Bangla clickbait model              | `data/clean/clickbait_bn_{train,test}.csv`  |
+| `train_emotion.py`           | English emotion model               | downloads `dair-ai/emotion` automatically   |
+| `train_emotion_bn.py`        | Bangla emotion model                | `data/clean/emotion_bn_{train,test}.csv`    |
+| `train_emotion_banglish.py`  | Banglish emotion model              | `data/bangla_banglish_emotion/*.xlsx`       |
+| `train_fake_news_en.py`      | English fake news model             | `data/clean/fakenews_en_{train,test}.csv`   |
+| `train_fake_news_bn.py`      | Bangla fake news model              | `data/clean/fakenews_bn_{train,test}.csv`   |
+| `train_toxicity_bn.py`       | Bangla hate/toxicity model          | `data/clean/hate_bn_{train,test}.csv`       |
+| `train_toxicity_banglish.py` | Banglish toxicity (binary + types)  | `data/banglish_toxicity/Banglish.xlsx`      |
 
-Each script stops with a clear error message telling you exactly what file to
-download and where to put it, if the expected input file is missing.
+The `data/clean/` files come from `prepare_all.py` (see `DATA-PIPELINE.md`). Each script
+stops with a clear error telling you what to run or download if an input file is missing.
 
 **`train_clickbait.py` / `train_emotion.py` (English, single-model):** train one
-`TfidfVectorizer` + `LogisticRegression` pair directly, print an accuracy report,
-and save `_model.pkl` / `_vectorizer.pkl` (+ `_labels.pkl` for emotion).
+`TfidfVectorizer` + `LogisticRegression` pair directly, print an accuracy report, and
+save `_model.pkl` / `_vectorizer.pkl` (+ `_labels.pkl` for emotion).
 
 **`train_clickbait_bn.py` / `train_emotion_bn.py` / `train_toxicity_bn.py` (Bangla):**
 all three share the same pattern:
 
-1. Load and normalize text with `models/bn_text_utils.py` (so training and live
-   prediction use identical preprocessing — no train/serve skew).
-2. Build **two** TF-IDF vectorizers — one word-level, one character-level — and
-   combine them with `hstack`. Character-level n-grams help catch misspellings and
-   informal writing that word-level TF-IDF alone would miss.
-3. Compare several classical models on this combined feature set.
-4. Save the winning model, save the `(word_vectorizer, char_vectorizer)` tuple
-   together as one `.pkl`, and save the winning model's name to its own small
-   `_model_name_bn.pkl` file (just a string, for the record).
+1. Load the already-cleaned train and test files from `data/clean/`. The text was cleaned
+   with the same rules as `models/bn_text_utils.py`, so training and live prediction see
+   identical text (no train/serve skew).
+2. Build **two** TF-IDF vectorizers, one word-level (`token_pattern=r"\S+"`, because the
+   default pattern cuts Bangla words at vowel signs) and one character-level, and combine
+   them with `hstack`. Character n-grams catch misspellings and informal writing.
+3. Compare several classical models (Logistic Regression, KNN, Naive Bayes, Decision Tree,
+   SVM, ANN/MLP, Random Forest, AdaBoost, Gradient Boosting) on the combined features.
+4. Keep the winner, **chosen by macro-F1** for clickbait and emotion (accuracy for the hate
+   model), and save it, the `(word_vectorizer, char_vectorizer)` tuple, and the winner's
+   name. `train_emotion_bn.py` also saves `emotion_labels_bn.pkl` as the model's own
+   `classes_`.
 
-**`train_fake_news_en.py` / `train_fake_news_bn.py`:** the most thorough scripts —
-they train and compare **7 different models** (Logistic Regression, KNN, Naive
-Bayes, Decision Tree, SVM, ANN/MLP, Random Forest) on the same TF-IDF features, pick
-whichever scored best on the test set, calibrate it with
-`CalibratedClassifierCV` if it doesn't natively support `predict_proba` (e.g.
-`LinearSVC`), and save the winner. The Bangla version also saves a
-`fake_news_threshold_bn.pkl` (a decision threshold picked during training) — note
-that `models/fake_news.py` currently does **not** load or use this threshold file;
-it's saved for reference/future use but not wired in yet.
+**`train_fake_news_en.py` / `train_fake_news_bn.py`:** train and compare **7 models**
+(Logistic Regression, KNN, Naive Bayes, Decision Tree, SVM, ANN/MLP, Random Forest) on
+the same word TF-IDF features, calibrate the winner with `CalibratedClassifierCV` if it
+has no `predict_proba`, and save it. The Bangla one picks the winner by **fake-class F1**
+(the data is 85% real) and also saves `fake_news_threshold_bn.pkl`, a tuned threshold;
+`models/fake_news.py` does **not** use it (flagging uses 0.80 from `scoring.py`). Both
+scripts flip the `data/clean` label (`1 = fake`) to the saved-model convention
+`0 = fake, 1 = real`.
+
+**`train_toxicity_banglish.py` / `train_emotion_banglish.py`:** read their `.xlsx` file,
+de-duplicate, split 85/15 with `random_state=42`, and fit word + character TF-IDF with
+Logistic Regression. The toxicity script also trains a one-vs-rest multi-label model for
+the 9 toxic types. The emotion script writes `data/suspect_labels.csv`, rows where a
+cross-validated model strongly disagrees with the given label, to review by hand.
+
+---
+
+## Data and reporting scripts
+
+| Script                | What it does                                                                             | Doc                    |
+| --------------------- | ---------------------------------------------------------------------------------------- | ---------------------- |
+| `prepare_all.py`      | cleans all datasets, removes duplicates and label conflicts, writes leak-free train/test | `DATA-PIPELINE.md`     |
+| `data_audit.py`       | audit report (and cleaned copy) for one dataset                                          | `DATA-PIPELINE.md`     |
+| `generate_reports.py` | confusion matrices, ROC/PR curves, threshold analysis, metrics per model → `Z_DOCS/figures/` | `EVALUATION-REPORTS.md` |
+| `evaluate.py`         | the original evaluator. It re-splits the raw data by itself, so its numbers no longer match the clean test sets. Keep for reference only | — |
+| `test_pipeline.py`    | runs the whole scoring pipeline on sample texts without the extension or database        | `TRAINING-GUIDE.md`    |
 
 ---
 
@@ -229,13 +297,22 @@ guarantees training and live prediction always clean text exactly the same way.
 **What it does to a piece of Bangla text, in order:**
 
 1. Unicode-normalizes it (`NFC` form).
-2. Removes URLs.
-3. Removes punctuation, but keeps Bangla script characters and normal word
-   characters.
-4. Collapses 3+ repeated letters down to 2 (e.g. "ভালোওওওও" → "ভালোও") — informal
-   writing often stretches letters for emphasis, and this keeps that from creating
-   noise in the TF-IDF vocabulary.
-5. Collapses multiple spaces into one, and trims the ends.
+2. **Deletes zero-width characters** (ZWNJ/ZWJ). Turning them into spaces would cut words in
+   half.
+3. Removes HTML tags and URLs.
+4. Turns Bangla digits into 0-9.
+5. **Joins in-word junk characters** such as `’` or `;` that sit between two Bangla letters
+   (`জে’লা` → `জেলা`, `কাঁ;টা` → `কাঁটা`). Some sites insert them to dodge filters.
+6. Removes "N hours ago" and date/time stamps.
+7. Removes punctuation, but keeps Bangla script characters and normal word characters.
+8. Collapses 3+ repeated letters down to 2 (e.g. "ভালোওওওও" → "ভালোও") so stretched words
+   don't create noise in the vocabulary.
+9. Collapses multiple spaces into one, and trims the ends.
+
+> **This function must stay identical to `clean_text()` in `prepare_all.py`.** If you change
+> one, change the other and retrain the four Bangla models together (`DATA-PIPELINE.md` →
+> "Train / serve parity"). The same file also holds `detect_lang()`, which decides between
+> the `bn`, `banglish` and `en` paths.
 
 ### `models/toxicity.py`
 
@@ -315,6 +392,11 @@ language.
   `{"fake_news_score": 0.0, "note": "too_short_for_analysis"}`, since a short
   caption or meme isn't really a "news article" and TF-IDF has nothing meaningful
   to work with.
+- Skips scoring if the text has fewer than 2 news-reporting cues (`পুলিশ`, `জানিয়েছেন`, `said`,
+  ...), returning `0.0` with the note `not_news_like`. `FAKE_NEWS_MIN_CUES=0` switches
+  this off.
+- **Bangla text is cleaned with `normalize_bn_text()` before scoring**, because the Bangla
+  vectorizer splits on whitespace and expects the same cleaned text it was trained on.
 - **English:** loads `fake_news_model_en.pkl` + `fake_news_vectorizer_en.pkl`.
 - **Bangla:** loads `fake_news_model_bn.pkl` + `fake_news_vectorizer_bn.pkl`.
 - Label convention (both languages): `0 = fake`, `1 = real`. `fake_news_score` is

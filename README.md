@@ -26,35 +26,45 @@ FeedGuard works in **both English and Bangla**.
 
 ## 📸 Screenshots
 
+### 1. Setup
+
 **Login**
 
 ![Login screen](./assets/login-page.png)
-
-**Dashboard**
-
-![Dashboard overview](./assets/dashboard.png)
 
 **Extension loaded in Chrome**
 
 ![FeedGuard extension in chrome://extensions](./assets/extensions.png)
 
-**Extension scanning Facebook posts (browser console)**
-
-![Content script scanning posts in DevTools console](./assets/console.png)
-
-**A post being analyzed live (browser console)**
-
-![Post analysis log in DevTools console](./assets/console-analyze.png)
-
-**Backend server starting up (terminal)**
-
-![Backend terminal loading models and starting Uvicorn](./assets/terminal-output.png)
-
 **Backend analyzing posts (terminal)**
 
-![Backend terminal logging analyzed posts](./assets/terminal-analyze.png)
+![Backend terminal logging analyzed posts](./assets/terminal-output.png)
 
-**Dashboard after a session (Recent Sessions)**
+### 2. Live on Facebook
+
+**Extension analyzing posts in real time**
+
+![FeedGuard panel showing analyzed posts on Facebook](./assets/live-output.png)
+
+**Warning shown on a flagged post**
+
+![FeedGuard warning banner on a flagged post with the extension popup open](./assets/live-output2.png)
+
+**Per-post scores in the sidebar panel**
+
+![Sidebar panel showing toxicity, clickbait and emotion scores](./assets/sidebar.png)
+
+**Content script logs (browser console)**
+
+![Content script logs in DevTools console](./assets/browser-console-analyze.png)
+
+### 3. Dashboard
+
+**Weekly overview**
+
+![Dashboard overview](./assets/dashboard.png)
+
+**Recent sessions after browsing**
 
 ![Dashboard recent sessions after browsing](./assets/after-analyze.png)
 

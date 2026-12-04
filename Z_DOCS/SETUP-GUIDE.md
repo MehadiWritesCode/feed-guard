@@ -64,22 +64,33 @@ repo (not a zip export — see the warning in `BACKEND-FILES-EXPLAINED.md` about
 `.pkl` files being gitignored). If they're all there, skip straight to
 **Start the server** below.
 
-If you do want to retrain any model, here is every training script and what it
-needs:
+To retrain, follow **`TRAINING-GUIDE.md`**. In short:
 
-| Script                  | Needs                                                                                     | Run with                       |
-| ----------------------- | ----------------------------------------------------------------------------------------- | ------------------------------ |
-| `train_clickbait.py`    | `data/clickbait_data.csv` (download link is inside the script — Kaggle Clickbait Dataset) | `python train_clickbait.py`    |
-| `train_clickbait_bn.py` | Bangla clickbait dataset in `data/`                                                       | `python train_clickbait_bn.py` |
-| `train_emotion.py`      | Nothing manual — downloads `dair-ai/emotion` automatically                                | `python train_emotion.py`      |
-| `train_emotion_bn.py`   | Bangla emotion dataset in `data/`                                                         | `python train_emotion_bn.py`   |
-| `train_toxicity_bn.py`  | `data/bengali_hate_speech.csv` (Kaggle, link inside the script)                           | `python train_toxicity_bn.py`  |
-| `train_fake_news_en.py` | `data/english/WELFake_Dataset.csv` (link inside the script)                               | `python train_fake_news_en.py` |
-| `train_fake_news_bn.py` | Bangla fake news dataset in `data/`                                                       | `python train_fake_news_bn.py` |
+1. `pip install matplotlib openpyxl` (extra packages for the graphs and the `.xlsx`
+   datasets).
+2. Put the raw datasets in `backend/data/` (layout in `DATA-PIPELINE.md`).
+3. Clean them: `python prepare_all.py --data-dir data --out-dir data/clean`
+4. Train (the first six read `data/clean/`):
 
-Each script tells you exactly what file it's missing and where to put it, if you run
-it without the right data in place. All 7 write straight into `backend/models/` —
-no manual moving of files needed.
+| Script                         | Needs                                                  | Run with                              |
+| ------------------------------ | ------------------------------------------------------ | ------------------------------------- |
+| `train_fake_news_en.py`        | `data/clean/fakenews_en_*.csv`                         | `python train_fake_news_en.py`        |
+| `train_fake_news_bn.py`        | `data/clean/fakenews_bn_*.csv`                         | `python train_fake_news_bn.py`        |
+| `train_clickbait.py`           | `data/clean/clickbait_en_*.csv`                        | `python train_clickbait.py`           |
+| `train_clickbait_bn.py`        | `data/clean/clickbait_bn_*.csv`                        | `python train_clickbait_bn.py`        |
+| `train_emotion_bn.py`          | `data/clean/emotion_bn_*.csv`                          | `python train_emotion_bn.py`          |
+| `train_toxicity_bn.py`         | `data/clean/hate_bn_*.csv`                             | `python train_toxicity_bn.py`         |
+| `train_toxicity_banglish.py`   | `data/banglish_toxicity/Banglish.xlsx`                 | `python train_toxicity_banglish.py`   |
+| `train_emotion_banglish.py`    | `data/bangla_banglish_emotion/*.xlsx`                  | `python train_emotion_banglish.py`    |
+| `train_emotion.py`             | nothing manual, downloads `dair-ai/emotion`            | `python train_emotion.py`             |
+
+Each script tells you exactly what file it is missing and where to put it. All of them
+write straight into `backend/models/`. **Retrain the four Bangla models together**, and
+back up your `.pkl` files first (training overwrites them).
+
+> **Security:** never commit your `.env` files. `.env` and `backend/.env` are in
+> `.gitignore`. If a `.env` was ever committed, untrack it (`git rm --cached`) and rotate
+> the keys in Supabase; the old commits still contain them.
 
 Start the server:
 

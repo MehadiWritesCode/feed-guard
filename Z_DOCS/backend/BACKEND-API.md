@@ -53,9 +53,9 @@ POST /sessions/start?user_id=abc123
 **Purpose:** Despite the name, this is the **main analysis endpoint** — it runs a
 post through _all 5_ signals (toxicity, clickbait, emotion, sentiment, fake news),
 not just clickbait. The name is a little misleading; it's really "analyze post".
-This one endpoint handles **both English and Bangla** posts — each model checks the
-script of the text internally and routes to the right language version on its own.
-The extension does not need to tell the backend what language the post is in.
+This one endpoint handles **English, Bangla and Banglish** text — each model checks the
+text internally and routes to the right language version on its own (`lang` in the
+response says which). The extension does not need to tell the backend the language.
 
 **Request (JSON body):**
 
@@ -63,21 +63,26 @@ The extension does not need to tell the backend what language the post is in.
 {
   "text": "the post's text",
   "user_id": "abc123",
-  "session_id": "session-uuid"
+  "session_id": "session-uuid",
+  "content_type": "post"
 }
 ```
+
+`content_type` is optional: `"post"` (default) or `"comment"`. For comments, only the
+toxicity and emotion signals count (clickbait and fake news make no sense on a one-line
+reply).
 
 **What happens internally:**
 
 1. Runs the text through `toxicity.predict()`, `clickbait.predict()`,
    `emotion.predict()`, and `fake_news.predict()`.
 2. Feeds the emotion result into `sentiment.predict()`.
-3. Calculates a combined harmful score:
-   ```
-   harmful_score = (0.25 × clickbait_score) + (0.35 × toxicity_score)
-                 + (0.2 × negative_emotion_score) + (0.2 × fake_news_score)
-   is_harmful = harmful_score > 0.6
-   ```
+3. `scoring.score_post()` decides the outcome. The text is flagged (`is_harmful: true`) if
+   **any** of toxicity (≥ 0.70, Banglish ≥ 0.80), clickbait (≥ 0.80) or fake news (≥ 0.80)
+   reaches its own threshold, **or** the weighted blend of the signals reaches 0.45. Strong
+   negative emotion never flags on its own; it is returned as `heavy_emotion`. Each flag
+   comes with human-readable `reasons`. `score` is `max(blend, 0.9 × strongest signal)`.
+   Details: `ML-MODELS.md` → "How signals combine", and `backend/scoring.py`.
 4. Saves a row into the `analyzed_posts` table (only the first 500 characters of the
    post text are stored). **The fake news score is used in the formula above but is
    NOT saved to this table** — it's recalculated fresh on every request, on purpose
@@ -88,27 +93,48 @@ The extension does not need to tell the backend what language the post is in.
 
 ```json
 {
-  "score": 0.42,
-  "is_harmful": false,
-  "toxicity": { "toxic": 0.1, "...": "...", "toxicity_score": 0.1 },
-  "clickbait": { "clickbait_score": 0.3 },
-  "emotion": {
-    "sadness": 0.2,
-    "...": "...",
-    "dominant_emotion": "joy",
-    "negative_emotion_score": 0.25
+  "score": 0.72,
+  "is_harmful": true,
+  "reasons": [
+    { "type": "clickbait", "score": 0.81, "label": "Clickbait headline style" }
+  ],
+  "lang": "bn",
+  "limited": false,
+  "content_type": "post",
+  "signals": {
+    "toxicity": 0.03,
+    "clickbait": 0.81,
+    "negative_emotion": 0.0,
+    "fake_news": 0.0
   },
-  "sentiment": { "sentiment_label": "positive", "sentiment_score": 0.15 },
-  "fake_news": { "fake_news_score": 0.12, "lang": "en" }
+  "heavy_emotion": null,
+  "toxicity": { "toxic": 0.03, "...": "...", "toxicity_score": 0.03 },
+  "clickbait": { "clickbait_score": 0.81 },
+  "emotion": {
+    "sadness": 0.02,
+    "...": "...",
+    "dominant_emotion": "neutral",
+    "emotion_reliable": false,
+    "negative_emotion_score": 0.0
+  },
+  "sentiment": { "sentiment_label": "neutral", "sentiment_score": 0.0 },
+  "fake_news": { "fake_news_score": 0.0, "note": "not_news_like" }
 }
 ```
+
+- `reasons` is empty when nothing is flagged, and also empty for a flag that came from the
+  blend alone.
+- `limited: true` means the text was Banglish: clickbait and fake news were not used.
+- `heavy_emotion` is `{ "emotion": "...", "score": ... }` when negative emotion is strong
+  but reliable, otherwise `null`.
 
 **Required fields:** `user_id` and `session_id` are required — the request fails with
 a `400` error if either is missing.
 
 **Note on `fake_news`:** if the post is too short to score reliably (fewer than ~15
 words for English), you'll get back `{ "fake_news_score": 0.0, "note": "too_short_for_analysis" }`
-instead of a real score — this is expected behavior, not a bug.
+instead of a real score — this is expected behavior, not a bug. The same happens with the
+note `"not_news_like"` when the text has fewer than two news-reporting cues.
 
 ---
 

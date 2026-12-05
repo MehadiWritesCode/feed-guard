@@ -18,7 +18,7 @@ This project is licensed under the [GNU General Public License v3.0](./LICENSE).
 
 FeedGuard watches your Facebook feed in real time. It checks each post for clickbait, toxic language, fake news, and negative emotion. If a post looks harmful, it shows a warning badge right on the post. Every week, you get a report of what you have seen.
 
-FeedGuard works in **both English and Bangla**.
+FeedGuard works in **English and Bangla**, with partial support for **Banglish** (romanized Bangla, e.g. `tumi onek valo`).
 
 > University ML course project + portfolio piece.
 
@@ -26,45 +26,35 @@ FeedGuard works in **both English and Bangla**.
 
 ## 📸 Screenshots
 
-### 1. Setup
-
 **Login**
 
 ![Login screen](./assets/login-page.png)
+
+**Dashboard**
+
+![Dashboard overview](./assets/dashboard.png)
 
 **Extension loaded in Chrome**
 
 ![FeedGuard extension in chrome://extensions](./assets/extensions.png)
 
+**Extension scanning Facebook posts (browser console)**
+
+![Content script scanning posts in DevTools console](./assets/console.png)
+
+**A post being analyzed live (browser console)**
+
+![Post analysis log in DevTools console](./assets/console-analyze.png)
+
+**Backend server starting up (terminal)**
+
+![Backend terminal loading models and starting Uvicorn](./assets/terminal-output.png)
+
 **Backend analyzing posts (terminal)**
 
-![Backend terminal logging analyzed posts](./assets/terminal-output.png)
+![Backend terminal logging analyzed posts](./assets/terminal-analyze.png)
 
-### 2. Live on Facebook
-
-**Extension analyzing posts in real time**
-
-![FeedGuard panel showing analyzed posts on Facebook](./assets/live-output.png)
-
-**Warning shown on a flagged post**
-
-![FeedGuard warning banner on a flagged post with the extension popup open](./assets/live-output2.png)
-
-**Per-post scores in the sidebar panel**
-
-![Sidebar panel showing toxicity, clickbait and emotion scores](./assets/sidebar.png)
-
-**Content script logs (browser console)**
-
-![Content script logs in DevTools console](./assets/browser-console-analyze.png)
-
-### 3. Dashboard
-
-**Weekly overview**
-
-![Dashboard overview](./assets/dashboard.png)
-
-**Recent sessions after browsing**
+**Dashboard after a session (Recent Sessions)**
 
 ![Dashboard recent sessions after browsing](./assets/after-analyze.png)
 
@@ -72,9 +62,9 @@ FeedGuard works in **both English and Bangla**.
 
 ## What It Does
 
-- 🔍 Scans posts as you scroll Facebook
-- ⚠️ Flags harmful content (clickbait, toxicity, fake news, negative emotion) with a warning badge, right inside the feed
-- 🌐 Works in **English and Bangla** — the backend detects the language of each post and picks the right model automatically
+- 🔍 Scans posts and comments as you scroll Facebook
+- ⚠️ Flags harmful content (clickbait, toxicity, fake news) with a warning badge and a **reason**, right inside the feed
+- 🌐 Works in **English and Bangla**, and partly in **Banglish**. The backend detects the language path of each text and picks the right model automatically
 - 📊 Weekly dashboard: posts analyzed, harmful content count, screen time, mood trend
 - 🔐 Sign in with Google — your data stays tied to your account, not a random anonymous ID
 
@@ -82,7 +72,7 @@ FeedGuard works in **both English and Bangla**.
 
 ## How FeedGuard Decides If a Post Is Harmful
 
-Every post is checked by **5 signals**:
+Every text is checked by **5 signals**:
 
 | Signal    | What it checks                                                                              |
 | --------- | ------------------------------------------------------------------------------------------- |
@@ -90,31 +80,69 @@ Every post is checked by **5 signals**:
 | Clickbait | A sensational headline made to trick you into clicking                                      |
 | Emotion   | The main feeling in the post (joy, sadness, anger, fear, love, surprise)                    |
 | Sentiment | Overall positive, negative, or neutral tone (calculated from Emotion, not a separate model) |
-| Fake News | How likely the post is to be false or misleading information                                |
+| Fake News | How much the writing _resembles_ misleading news (a style estimate, **not a fact-check**)   |
 
-Each of these has its own model for English and its own model for Bangla, except Sentiment, which is just math on top of the Emotion result. See [`Z_DOCS/ML-MODELS.md`](./Z_DOCS/ML-MODELS.md) for the full detail on every model.
+| Signal    | English              | Bangla (script) | Banglish (romanized)         |
+| --------- | -------------------- | --------------- | ---------------------------- |
+| Toxicity  | `unitary/toxic-bert` | self-trained    | self-trained (+ toxic types) |
+| Clickbait | self-trained         | self-trained    | not supported                |
+| Emotion   | self-trained         | self-trained    | self-trained                 |
+| Fake News | self-trained         | self-trained    | not supported                |
+
+**When is something flagged?** When toxicity (≥ 0.70), clickbait (≥ 0.80) or fake news
+(≥ 0.80) reaches its own threshold, or when the weighted blend of all signals reaches 0.45.
+Strong negative emotion alone never flags a post. Every flag shows its reason. Rules:
+`backend/scoring.py`; explanation: [`Z_DOCS/ML-MODELS.md`](./Z_DOCS/ML-MODELS.md).
+
+### Model results
+
+Held-out test sets, de-duplicated and leak-free (threshold 0.50):
+
+| Model                     | Algorithm           | Accuracy | Key metric                      |
+| ------------------------- | ------------------- | -------: | ------------------------------- |
+| English fake news         | ANN (MLP)           |    93.3% | macro-F1 0.93                   |
+| Bangla fake news          | ANN (MLP)           |    96.0% | fake-class F1 0.86              |
+| English clickbait         | Logistic Regression |      95% | macro-F1 0.95                   |
+| Bangla clickbait          | Random Forest       |    82.8% | macro-F1 0.79 (unseen websites) |
+| Bangla emotion (6 class)  | Logistic Regression |    62.9% | macro-F1 0.52                   |
+| Bangla hate speech        | Logistic Regression |    90.4% | macro-F1 0.89                   |
+| English emotion (6 class) | Logistic Regression |      89% | —                               |
+
+These are **public datasets, not real Facebook feeds**; real accuracy is lower. Graphs
+(confusion matrices, ROC and precision-recall curves, threshold analysis) for every model:
+[`Z_DOCS/figures/02_models/`](./Z_DOCS/figures/02_models) — see
+[`Z_DOCS/EVALUATION-REPORTS.md`](./Z_DOCS/EVALUATION-REPORTS.md).
 
 ---
 
 ## Tech Stack
 
-| Part              | Tech                                          |
-| ----------------- | --------------------------------------------- |
-| Browser Extension | JavaScript (Manifest V3)                      |
-| Backend API       | Python + FastAPI                              |
-| ML Models         | HuggingFace Transformers, scikit-learn        |
-| Database + Auth   | Supabase (Postgres + Google OAuth)            |
-| Dashboard         | Next.js 16 + TypeScript + Tailwind + Recharts |
+| Part              | Tech                                                                 |
+| ----------------- | -------------------------------------------------------------------- |
+| Browser Extension | JavaScript (Manifest V3)                                             |
+| Backend API       | Python + FastAPI                                                     |
+| ML Models         | scikit-learn (self-trained), HuggingFace Transformers (`toxic-bert`) |
+| Database + Auth   | Supabase (Postgres + Google OAuth)                                   |
+| Dashboard         | Next.js 16 + TypeScript + Tailwind + Recharts                        |
 
 ---
 
 ## Project Structure
 
 ```
-feed-guard-1.0.0/
-├── backend/        → FastAPI server + ML models (English + Bangla)
-├── extensions/      → Chrome extension (content script, popup, background)
-└── frontend/        → Next.js dashboard
+feed-guard/
+├── backend/        → FastAPI server, ML models, training + data-cleaning + report scripts
+│   ├── scoring.py          what gets flagged, and why
+│   ├── prepare_all.py      cleans all datasets → data/clean/
+│   ├── train_*.py          one script per model
+│   ├── generate_reports.py graphs + metrics per model
+│   └── models/             prediction code + trained .pkl files
+├── extensions/     → Chrome extension (content script, popup, background)
+├── frontend/       → Next.js dashboard
+├── supabase/       → database setup
+├── scripts/        → helper scripts (e.g. organize_figures.py)
+├── assets/         → README screenshots
+└── Z_DOCS/         → all documentation + figures/ (evaluation graphs)
 ```
 
 ---
@@ -147,48 +175,81 @@ chrome://extensions/ → Enable Developer Mode → Load unpacked → select /ext
 ```
 
 > ⚠️ Backend must be running _before_ you use the extension on Facebook, or requests will fail.
+>
+> 🔒 Create your own `.env` files (see [`Z_DOCS/SETUP-GUIDE.md`](./Z_DOCS/SETUP-GUIDE.md)). **Never commit them**: they hold your database keys.
+
+---
+
+## Training the Models Yourself
+
+The trained `.pkl` files are not in git. To rebuild them (from `backend/`):
+
+```powershell
+pip install matplotlib openpyxl
+python prepare_all.py --data-dir data --out-dir data/clean    # clean every dataset
+python train_fake_news_en.py                                   # then the other train_*.py scripts
+python generate_reports.py                                     # graphs + metrics
+```
+
+Full step-by-step guide: [`Z_DOCS/TRAINING-GUIDE.md`](./Z_DOCS/TRAINING-GUIDE.md). What was wrong with the raw data and how it was fixed: [`Z_DOCS/DATA-PIPELINE.md`](./Z_DOCS/DATA-PIPELINE.md).
 
 ---
 
 ## Current Status
 
-| Feature                                | Status                                    |
-| -------------------------------------- | ----------------------------------------- |
-| Google Sign-In                         | ✅ Working                                |
-| Extension detects & sends posts        | ✅ Working                                |
-| Session tracking & dashboard           | ✅ Working                                |
-| Toxicity detection (English + Bangla)  | ✅ Working                                |
-| Clickbait detection (English + Bangla) | ✅ Working                                |
-| Emotion detection (English + Bangla)   | ✅ Working                                |
-| Fake news detection (English + Bangla) | ✅ Working                                |
-| Scam detection                         | 🚧 In progress (training in Google Colab) |
-| Political bias / echo chamber          | 🕒 Planned                                |
+| Feature                                        | Status                                     |
+| ---------------------------------------------- | ------------------------------------------ |
+| Google Sign-In                                 | ✅ Working                                 |
+| Extension detects & sends posts and comments   | ✅ Working                                 |
+| Session tracking & dashboard                   | ✅ Working                                 |
+| Toxicity detection (English, Bangla, Banglish) | ✅ Working                                 |
+| Clickbait detection (English, Bangla)          | ✅ Working                                 |
+| Emotion detection (English, Bangla, Banglish)  | ✅ Working (Bangla `fear`/`surprise` weak) |
+| Fake news style estimate (English, Bangla)     | ✅ Working (news-like text only)           |
+| Data cleaning pipeline + evaluation graphs     | ✅ Done                                    |
+| Banglish clickbait / fake news                 | ❌ Not supported                           |
+| Text inside images                             | ❌ Not analyzed                            |
+| Scam detection                                 | 🚧 In progress (training in Google Colab)  |
+| Political bias / echo chamber                  | 🕒 Planned                                 |
+
+### Known limitations
+
+- Models are trained on public datasets; real Facebook posts are longer, mixed-language and full of memes, so expect more mistakes there.
+- Fake news is a writing-style estimate and cannot verify facts.
+- Bangla clickbait labels mean "sensational style", and the Bangla hate model over-scores the word `বাচ্চা`.
+- A post whose text is only inside an image is skipped.
+
+Details and the full list: [`Z_DOCS/ML-MODELS.md`](./Z_DOCS/ML-MODELS.md) → "Limitations".
 
 ---
 
 ## Documentation
 
-This README is the quick-start. For deeper detail on any part of the project — database schema, API endpoints, ML model choices, extension internals, frontend internals, setup steps, and debugging notes — see the **[`/Z_DOCS`](./Z_DOCS)** folder.
+This README is the quick-start. For deeper detail on any part of the project — database schema, API endpoints, ML model choices, data cleaning, training, evaluation graphs, extension and frontend internals, setup steps, and debugging notes — see the **[`/Z_DOCS`](./Z_DOCS)** folder (start at [`Z_DOCS/README.md`](./Z_DOCS/README.md)).
 
-| Doc                                 | Covers                                                                           |
-| ----------------------------------- | -------------------------------------------------------------------------------- |
-| `Z_DOCS/PROJECT-OVERVIEW.md`        | Big picture, how all 3 parts talk to each other, data flow                       |
-| `Z_DOCS/DATABASE-SCHEMA.md`         | Full Supabase schema — every table, every column                                 |
-| `Z_DOCS/BACKEND-API.md`             | All backend endpoints, request/response shapes                                   |
-| `Z_DOCS/BACKEND-FILES-EXPLAINED.md` | Every backend file explained (config, models, training scripts)                  |
-| `Z_DOCS/ML-MODELS.md`               | ML model choices, accuracy, English + Bangla, what's built vs. still in progress |
-| `Z_DOCS/EXTENSION-EXPLAINED.md`     | Every extension file — how it talks to the backend                               |
-| `Z_DOCS/FRONTEND-EXPLAINED.md`      | Every frontend file — pages, components, API bridge                              |
-| `Z_DOCS/SETUP-GUIDE.md`             | Step-by-step: run the whole project locally, train every model                   |
-| `Z_DOCS/TROUBLESHOOTING.md`         | Common errors hit during development, and how to fix them                        |
+| Doc                                 | Covers                                                                   |
+| ----------------------------------- | ------------------------------------------------------------------------ |
+| `Z_DOCS/PROJECT-OVERVIEW.md`        | Big picture, how all 3 parts talk to each other, data flow               |
+| `Z_DOCS/SETUP-GUIDE.md`             | Step-by-step: run the whole project locally                              |
+| `Z_DOCS/DATABASE-SCHEMA.md`         | Full Supabase schema — every table, every column                         |
+| `Z_DOCS/BACKEND-API.md`             | All backend endpoints, request/response shapes                           |
+| `Z_DOCS/BACKEND-FILES-EXPLAINED.md` | Every backend file explained (config, scoring, models, training scripts) |
+| `Z_DOCS/ML-MODELS.md`               | Models, results, how signals become a flag, limitations                  |
+| `Z_DOCS/DATA-PIPELINE.md`           | Dataset cleaning, problems found in raw data, label conventions          |
+| `Z_DOCS/TRAINING-GUIDE.md`          | Retrain every model, step by step                                        |
+| `Z_DOCS/EVALUATION-REPORTS.md`      | The graphs in `Z_DOCS/figures/` and how to read them                     |
+| `Z_DOCS/EXTENSION-EXPLAINED.md`     | Every extension file — how it talks to the backend                       |
+| `Z_DOCS/FRONTEND-EXPLAINED.md`      | Every frontend file — pages, components, API bridge                      |
+| `Z_DOCS/TROUBLESHOOTING.md`         | Common errors hit during development, and how to fix them                |
+| `Z_DOCS/CHANGELOG.md`               | What changed and when                                                    |
 
 ---
 
 ## Notes
 
 - This is a solo student project — no paid APIs, no GPU. All models run on CPU with free/open-source tools.
-- Both English and Bangla posts are supported. The backend checks the script of the text and picks the right model on its own.
-- Scam detection is being trained as a 5th self-trained signal — see the "Current Status" table above.
+- English and Bangla are supported; Banglish is supported for toxicity and emotion. The backend detects the language path of the text and picks the right model on its own.
+- Scam detection is being trained as a 6th self-trained signal — see the "Current Status" table above.
 
 ---
 
@@ -196,6 +257,8 @@ This README is the quick-start. For deeper detail on any part of the project —
 📧 mehadi.hasan.engr@gmail.com
 
 ## Datasets & Credits
+
+The Banglish datasets below are the only ones with a formal citation requirement (CC BY 4.0). The other training datasets are listed in the next sub-section.
 
 ### Banglish emotion model
 
@@ -225,3 +288,16 @@ Licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
 Changes made: used only Banglish.xlsx; lowercased/normalised text; removed duplicates;
 trained a TF-IDF (word + character n-gram) + Logistic Regression classifier. The dataset
 is not redistributed in this repository.
+
+### Other datasets used for training
+
+| Model                                             | Dataset                                                                                                                                                                                                               |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| English fake news                                 | WELFake, https://zenodo.org/record/4561253                                                                                                                                                                            |
+| English clickbait                                 | Kaggle _Clickbait Dataset_, https://www.kaggle.com/datasets/amananandrai/clickbait-dataset                                                                                                                            |
+| English emotion                                   | `dair-ai/emotion`, https://huggingface.co/datasets/dair-ai/emotion                                                                                                                                                    |
+| English toxicity                                  | pretrained `unitary/toxic-bert` (no training data used here)                                                                                                                                                          |
+| Bangla fake news, clickbait, emotion, hate speech | public Bangla datasets (BanFakeNews-style, BanglaBait-style, EmoNoBa-style, a Bangla hate-speech comment set); see the header of each `backend/train_*.py` and [`Z_DOCS/DATA-PIPELINE.md`](./Z_DOCS/DATA-PIPELINE.md) |
+
+None of the datasets is redistributed in this repository. Check each dataset's own licence
+before you publish or reuse trained models or cleaned copies.

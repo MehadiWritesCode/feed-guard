@@ -85,6 +85,11 @@ the Facebook content script (`content.js`) who the logged-in user is, and lets
 
 ## `content.js`
 
+> **What gets analyzed:** only the text the page exposes. A post needs at least **20** characters and a
+> comment at least **6** (`MIN_LEN` in `content.js`); shorter items count as "too short". Text that is
+> drawn **inside an image** (quote cards, news cards with no caption) is not readable, so such posts are
+> skipped. At most 2 requests are in flight at once (`MAX_CONCURRENT`).
+
 **Purpose:** The most important file — this is the script that actually runs inside
 the Facebook page and does the real work.
 
@@ -133,6 +138,19 @@ the Facebook page and does the real work.
    `POST /sessions/{id}/end` using `navigator.sendBeacon`, which is a special browser
    API designed to reliably deliver small amounts of data even as the page is closing
    (a normal `fetch()` call might get cancelled mid-request when the tab closes).
+
+---
+
+### What the extension does and does not analyze
+
+- A post is analyzed only if its text is at least **20 characters**; a comment only if it
+  is at least **6 characters** (`MIN_LEN` in `content.js`). Shorter items are counted as
+  "too short" in the panel.
+- The extension reads the **page text** only. A post whose words are inside an image (quote
+  cards, news cards without a caption) has no text to send, so it also lands in "too
+  short". Reading text out of images (Facebook's image alt-text, or OCR) is not built yet.
+- Comments are sent with `content_type: "comment"`, so the backend judges them on toxicity
+  and emotion only (see `BACKEND-API.md`).
 
 ---
 

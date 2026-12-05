@@ -28,35 +28,39 @@ FeedGuard works in **English and Bangla**, with partial support for **Banglish**
 
 **Login**
 
-![Login screen](./assets/login-page.png)
+![Login screen with Sign in with Google](./assets/login-page.png)
 
 **Dashboard**
 
-![Dashboard overview](./assets/dashboard.png)
+![Dashboard overview with weekly stats](./assets/dashboard.png)
 
 **Extension loaded in Chrome**
 
 ![FeedGuard extension in chrome://extensions](./assets/extensions.png)
 
-**Extension scanning Facebook posts (browser console)**
+**Extension running on Facebook**
 
-![Content script scanning posts in DevTools console](./assets/console.png)
+![FeedGuard panel and status badge on the Facebook feed](./assets/live-output.png)
 
-**A post being analyzed live (browser console)**
+**FeedGuard shows a warning on the post**
 
-![Post analysis log in DevTools console](./assets/console-analyze.png)
+![FeedGuard warning banner with the reason, shown on a Facebook post](./assets/live-output2.png)
 
-**Backend server starting up (terminal)**
+**Live analysis panel (per-post signals)**
 
-![Backend terminal loading models and starting Uvicorn](./assets/terminal-output.png)
+![Panel listing each post with toxicity, clickbait, emotion and fake news scores](./assets/sidebar.png)
+
+**Posts being analyzed live (browser console)**
+
+![Content script scanning and analyzing posts in the DevTools console](./assets/browser-console-analyze.png)
 
 **Backend analyzing posts (terminal)**
 
-![Backend terminal logging analyzed posts](./assets/terminal-analyze.png)
+![Backend terminal logging each analyzed post with its scores](./assets/terminal-output.png)
 
-**Dashboard after a session (Recent Sessions)**
+**Dashboard sessions list (Recent Sessions)**
 
-![Dashboard recent sessions after browsing](./assets/after-analyze.png)
+![Dashboard recent sessions list](./assets/after-analyze.png)
 
 ---
 

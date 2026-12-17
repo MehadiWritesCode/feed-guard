@@ -97,8 +97,8 @@ a toxicity score above 0.5. The fake-news model has a gate; use a text with two 
 ## 5. Generate the graphs
 
 ```bash
-python generate_reports.py                      # all models
-python generate_reports.py --only emotion_bn    # one model
+python ../scripts/generate_reports.py                      # all models
+python ../scripts/generate_reports.py --only emotion_bn    # one model
 ```
 
 See `EVALUATION-REPORTS.md`.

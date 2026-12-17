@@ -32,7 +32,7 @@ what the extension is called, what permissions it needs, and which script runs w
 | Setting                                                  | What it means                                                                                                                               |
 | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | `manifest_version: 3`                                    | Uses Manifest V3, the current Chrome extension standard                                                                                     |
-| `permissions: ["storage", "scripting", "notifications"]` | Extension can save data locally, run scripts, and show desktop notifications                                                                |
+| `permissions: ["storage", "scripting", "notifications"]` | Extension can save data locally and show desktop notifications. (`scripting` is requested but no code uses it.) No image or tab-reading permission is requested |
 | `host_permissions`                                       | The extension is allowed to talk to `facebook.com`, `m.facebook.com`, `localhost:8000` (backend), and `localhost:3000` (dashboard)          |
 | `content_scripts`                                        | Defines which JS file auto-runs on which website: `app-injector.js` runs on the dashboard (`localhost:3000`), `content.js` runs on Facebook |
 | `background: service_worker`                             | `background.js` runs in the background the whole time the browser is open                                                                   |
@@ -56,7 +56,7 @@ and default preferences, so they aren't hardcoded in multiple files.
 > now — `content.js` hardcodes its own `API_BASE_URL` and its own endpoint path
 > (`/analyze/clickbait`) directly, instead of reading from `config.js`. Also, some
 > endpoints listed here (`/analyze/emotion`, `/analyze/sentiment`, `/analyze/full`,
-> `/sessions/end`) don't exist in the real backend (see `03-BACKEND-API.md`). This
+> `/sessions/end`) don't exist in the real backend (see `BACKEND-API.md`). This
 > file looks like planning/scaffolding for a more centralized setup that wasn't
 > finished yet — it doesn't break anything, it's just currently unused.
 
@@ -85,72 +85,68 @@ the Facebook content script (`content.js`) who the logged-in user is, and lets
 
 ## `content.js`
 
-> **What gets analyzed:** only the text the page exposes. A post needs at least **20** characters and a
-> comment at least **6** (`MIN_LEN` in `content.js`); shorter items count as "too short". Text that is
-> drawn **inside an image** (quote cards, news cards with no caption) is not readable, so such posts are
-> skipped. At most 2 requests are in flight at once (`MAX_CONCURRENT`).
+**Purpose:** The most important file. It runs inside the Facebook page, finds posts and
+comments, sends their text to the backend, and shows the result on the page.
 
-**Purpose:** The most important file — this is the script that actually runs inside
-the Facebook page and does the real work.
+> **What gets analyzed:** only the **text** the page exposes. The extension does **not**
+> read images, video or audio (it asks for no image access, has no OCR and does not use
+> alt-text). A post needs at least **20** characters and a comment at least **6**
+> (`MIN_LEN`); shorter or empty items are counted as "too short". Only the first **1,000**
+> characters are sent. At most 2 requests are in flight at once (`MAX_CONCURRENT`).
 
 **What it does, in order:**
 
-1. **On load**, checks `chrome.storage.local` for a saved user ID.
-   - If found, immediately starts a new session (`startSession()`).
-   - If not found, starts polling storage every 3 seconds until a user logs in
-     (`startAuthPolling()`).
+1. **Login check.** `initialize()` looks for a saved user ID in `chrome.storage.local`. If
+   it is there, it starts a session. If not, `startAuthPolling()` checks every 3 seconds.
+   A storage listener reacts to login, logout and a changed user.
+2. **`startSession()`** calls `POST /sessions/start`, keeps the `session_id`, and resets
+   the counters. If the backend is down, the on-page panel shows "Backend unreachable".
+3. **Finding items.** A `MutationObserver`, a scroll listener and a 5-second timer all call
+   `scheduleScan()`, which waits until the page has been quiet for 800 ms.
+   `collectCandidates()` gathers `[role="article"]` elements, message containers
+   (`data-ad-preview="message"`) and feed wrappers.
+4. **Post or comment?** `getContentType()` uses the element's `aria-label` ("Comment by
+   ...") or the presence of its own "Reply" button.
+5. **Getting clean text.** `extractContent()` takes Facebook's message container if there
+   is one, otherwise the leaf text blocks (`dir="auto"`), otherwise the element's whole
+   text. It removes UI words ("Like", "Reply", times, counts), the hidden
+   "Facebook Facebook ..." filler and the "… See more" tail, and drops repeated-word junk.
+6. **Waiting until the text is stable.** An item is sent only if it is near the screen and
+   its text was the same on **two consecutive scans** (so half-loaded posts are not analysed).
+7. **Sending.** `enqueueAnalysis()` puts it in a queue; `runJob()` calls
+   `POST /analyze/clickbait` with `text`, `content_type`, `user_id`, `session_id`.
+   Results are cached by `type + length + first 80 characters`.
+8. **Showing the result** (`handleResult()`): it always records a row in the panel. If
+   `is_harmful` is true it also adds a red banner with the reasons (`addWarningBadge`), a red
+   outline (`highlightFlagged`), a toast with a "Show me" button (`showToast`), updates the
+   toolbar badge, and (at most every 30 seconds) asks `background.js` for a desktop
+   notification.
+9. **On-page UI.** A Shadow-DOM pill at the bottom-left (`🛡️ FeedGuard · N analyzed · M
+   flagged`) opens a panel with status, scan counts and the last 50 items with four score
+   chips each. It uses `textContent` only, because page text is untrusted. The list lives in
+   memory only.
+10. **On page unload** it sends the session end stats with `navigator.sendBeacon` to
+    `POST /sessions/{id}/end`.
 
-2. **Listens for login/logout** — if the saved user ID changes (or is removed), it
-   reacts immediately by starting a new session or pausing tracking.
+> **Counter detail:** `posts_analyzed` counts **posts only**, while `harmful_posts_count`
+> counts flagged **posts and comments**. A session can therefore show more flagged than
+> analysed.
 
-3. **`startSession()`** — calls `POST /sessions/start` and saves the returned
-   `session_id` for later use. It also resets the post counters.
-
-4. **Watches the page for new posts** using a `MutationObserver` (a browser API that
-   fires a callback whenever the page's HTML changes) plus a scroll listener and a
-   3-second backup timer — Facebook loads content dynamically as you scroll, so
-   multiple detection methods are used together to not miss posts.
-
-5. **`extractPostText(article)`** — tries several CSS selectors to find the real text
-   of a post inside Facebook's complex, ever-changing HTML structure. If no specific
-   selector works, it falls back to collecting all text on the post and picking the
-   longest chunk, filtering out button labels like "Like", "Comment", "Share".
-
-6. **`getTextFingerprint(text)`** — creates a simple "fingerprint" (length + first 80
-   characters) for each post's text, so the same post isn't analyzed twice if you
-   scroll past it again.
-
-7. **`analyzePost(postElement)`** — sends the post's text (max 500 characters) to
-   `POST /analyze/clickbait` along with the user ID and session ID. If the response
-   says `is_harmful: true`, it:
-   - calls `addWarningBadge()` to draw a red badge on the post
-   - sends a message to `background.js` to update the toolbar badge
-   - sends a message to `background.js` to trigger a desktop notification
-   - saves updated counters into `chrome.storage.local`
-
-8. **`addWarningBadge(postElement, data)`** — inserts a styled red `<div>` at the top
-   of the post with the message "🚨 Harmful Content Detected (XX% confidence)". Uses
-   `!important` CSS so Facebook's own styles can't override it. It also marks the
-   post with `dataset.badgeAdded = "true"` so a second badge is never added to the
-   same post.
-
-9. **On page unload** (`beforeunload` event) — sends final session stats to
-   `POST /sessions/{id}/end` using `navigator.sendBeacon`, which is a special browser
-   API designed to reliably deliver small amounts of data even as the page is closing
-   (a normal `fetch()` call might get cancelled mid-request when the tab closes).
+> **Fragile by nature:** all the selectors depend on Facebook's current HTML. If Facebook
+> changes it, the panel will say "NOTHING found on this page" (see `TROUBLESHOOTING.md`).
 
 ---
 
 ### What the extension does and does not analyze
 
-- A post is analyzed only if its text is at least **20 characters**; a comment only if it
-  is at least **6 characters** (`MIN_LEN` in `content.js`). Shorter items are counted as
-  "too short" in the panel.
-- The extension reads the **page text** only. A post whose words are inside an image (quote
-  cards, news cards without a caption) has no text to send, so it also lands in "too
-  short". Reading text out of images (Facebook's image alt-text, or OCR) is not built yet.
+- Analyzed: post text and comment text in English, Bangla and Banglish (the backend picks the
+  language path).
 - Comments are sent with `content_type: "comment"`, so the backend judges them on toxicity
   and emotion only (see `BACKEND-API.md`).
+- Not analyzed: images (including text inside images), video, Reels, Stories, audio.
+  A picture-only post lands in "too short". This is a deliberate limit, not a bug.
+- Not read: the saved user settings (`show_badges`, `min_confidence`, `detox_mode`). The
+  extension never calls `GET /settings`.
 
 ---
 

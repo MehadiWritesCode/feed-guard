@@ -10,8 +10,6 @@ backend/
 ├── scoring.py                     (decides what gets flagged, and why)
 ├── requirements.txt
 ├── prepare_all.py                 (cleans every dataset -> data/clean/)
-├── data_audit.py                  (audit report for one dataset)
-├── generate_reports.py            (graphs + metrics for every model)
 ├── evaluate.py                    (legacy evaluator, see below)
 ├── test_pipeline.py, test_gate.py (quick manual checks, no server needed)
 ├── train_clickbait.py
@@ -23,12 +21,11 @@ backend/
 ├── train_fake_news_bn.py
 ├── train_toxicity_bn.py
 ├── train_toxicity_banglish.py
-├── data/                          (gitignored — not in a fresh clone/zip)
+├── data/                          (gitignored — raw datasets you download yourself)
 │   └── clean/                     (written by prepare_all.py)
 ├── backup_old/                    (your own .pkl backup, gitignored)
 ├── eval_outputs/                  (legacy graphs; now moved to Z_DOCS/figures/)
 └── models/
-    ├── _init_.py└── models/
     ├── _init_.py
     ├── bn_text_utils.py
     ├── clickbait.py
@@ -67,21 +64,18 @@ backend/
     └── emotion_labels_banglish.pkl
 ```
 
-> ⚠️ **`.pkl` files are gitignored** (`backend/models/*.pkl` in the root
-> `.gitignore`). If you get this project as a zip export instead of a real
-> `git clone`, some or all of these `.pkl` files may be missing even though the
-> `.py` code that expects them is present. Missing model files don't crash the
-> server — each model wrapper catches the load error and quietly falls back to a
-> `0.0` score instead. Always double-check `backend/models/` actually has every
-> `.pkl` file listed above before assuming a language/signal isn't working. See
-> `TROUBLESHOOTING.md`.
+> ℹ️ **`.pkl` files are gitignored** (`backend/models/*.pkl` in the root `.gitignore`);
+> they are created on your computer by the `train_*.py` scripts. A model file that cannot
+> be loaded does not crash the server — each model wrapper catches the error and quietly
+> falls back to a `0.0` score. If one language or signal seems dead, check the startup log
+> and `TROUBLESHOOTING.md`.
 
 ---
 
 ## `config.py`
 
 **Purpose:** Loads settings from a `.env` file (a hidden file with secret values, not
-included in the zip for security reasons) into Python variables.
+committed to git, for security) into Python variables.
 
 **What it does, line by line:**
 
@@ -152,7 +146,7 @@ every request.
 
 - Flag if **any** of toxicity (≥ 0.70, Banglish 0.80), clickbait (≥ 0.80) or fake news
   (≥ 0.80) reaches its own threshold, **or** the weighted blend reaches
-  `BLEND_THRESHOLD` (0.45). Blend weights: toxicity 0.35, clickbait 0.25, negative
+  `BLEND_THRESHOLD` (0.65). Blend weights: toxicity 0.35, clickbait 0.25, negative
   emotion 0.20, fake news 0.20, re-normalised over the signals that are available.
 - Negative emotion never flags on its own; it is returned as `heavy_emotion`.
 - `content_type = "comment"`: only toxicity and emotion count. `lang = "banglish"`: the
@@ -258,10 +252,11 @@ cross-validated model strongly disagrees with the given label, to review by hand
 | Script                | What it does                                                                             | Doc                    |
 | --------------------- | ---------------------------------------------------------------------------------------- | ---------------------- |
 | `prepare_all.py`      | cleans all datasets, removes duplicates and label conflicts, writes leak-free train/test | `DATA-PIPELINE.md`     |
-| `data_audit.py`       | audit report (and cleaned copy) for one dataset                                          | `DATA-PIPELINE.md`     |
-| `generate_reports.py` | confusion matrices, ROC/PR curves, threshold analysis, metrics per model → `Z_DOCS/figures/` | `EVALUATION-REPORTS.md` |
+| `../scripts/generate_reports.py` | confusion matrices, ROC/PR curves, threshold analysis, metrics per model → `Z_DOCS/figures/`. Lives in the repo-root `scripts/` folder; run it **from `backend/`** | `EVALUATION-REPORTS.md` |
+| `../scripts/organize_figures.py` | one-time script that built the `Z_DOCS/figures/` folder layout | `EVALUATION-REPORTS.md` |
 | `evaluate.py`         | the original evaluator. It re-splits the raw data by itself, so its numbers no longer match the clean test sets. Keep for reference only | — |
 | `test_pipeline.py`    | runs the whole scoring pipeline on sample texts without the extension or database        | `TRAINING-GUIDE.md`    |
+| `test_gate.py`        | prints emotion + sentiment (with the reliability gate) for sample texts                  | `TRAINING-GUIDE.md`    |
 
 ---
 

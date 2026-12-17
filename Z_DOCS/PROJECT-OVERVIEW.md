@@ -99,14 +99,14 @@ Here is what happens when you scroll Facebook with FeedGuard installed:
 
 7. `scoring.py` decides whether to flag the text and why:
    → it is flagged if ANY of toxicity (≥ 0.70), clickbait (≥ 0.80) or fake news (≥ 0.80)
-     reaches its own threshold, or if the weighted blend of the signals reaches 0.45.
+     reaches its own threshold, or if the weighted blend of the signals reaches 0.65.
      Strong negative emotion alone never flags; it is only reported.
    → comments are judged on toxicity and emotion only; Banglish needs one clearly strong
      signal. Every flag comes with human-readable "reasons".
    (Details: ML-MODELS.md → "How signals combine".)
-   → It saves the result to the "analyzed_posts" table in the database
-     (the fake_news score is used in the formula but is NOT saved to the database —
-     it is calculated fresh on every request).
+   → It saves the scores to the "analyzed_posts" table in the database. The post text
+     itself is NOT stored (the column is written as an empty string), and the fake_news
+     score is not saved either (it is calculated fresh on every request).
    → It sends the result back to the extension.
 
 8. If the post is harmful, content.js:
@@ -153,12 +153,13 @@ Here is what happens when you scroll Facebook with FeedGuard installed:
   models.
 - **Political bias / echo chamber detection** is planned but not built yet — you'll
   see a leftover `echo_chamber_score: 0` field in the API for this reason.
-- **Scam detection** is being trained as a 6th signal (a course project extension on
-  top of the original 5). It is not wired into `main.py` yet — see
-  `ML-MODELS.md` for the plan.
-- Model files (`.pkl`) are excluded from git by `.gitignore` — if you get this
-  project as a zip/export instead of cloning the repo, double-check that all the
-  `.pkl` files in `backend/models/` actually came with it (see `TROUBLESHOOTING.md`).
+- **Scam detection** is only a plan (a possible 6th signal). There is no scam code in
+  `backend/` yet — see `ML-MODELS.md` for the plan.
+- Trained model files (`.pkl`) are not committed to git (see `.gitignore`); they are
+  created locally by the `train_*.py` scripts (see `SETUP-GUIDE.md`, part C).
+- **Nothing was ever tested on a labelled Facebook feed.** See `analysis/limitation.md`
+  for the full honest list and `analysis/output.md` for the real numbers.
+- **Only text is read.** The extension does not access images, video or audio.
 - **Fake news is a writing-style estimate, not a fact-check**, and it only runs on
   news-like text (15+ words and at least two news-reporting cues).
 - **Text inside images is not analyzed.** The extension reads page text only, so quote

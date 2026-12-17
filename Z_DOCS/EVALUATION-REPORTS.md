@@ -1,6 +1,6 @@
 # Evaluation Reports (graphs and metrics)
 
-All graphs live in `Z_DOCS/figures/`. They are produced by `backend/generate_reports.py`
+All graphs live in `Z_DOCS/figures/`. They are produced by `scripts/generate_reports.py` (run from `backend/`)
 from the **saved models** and the **same test files the models were evaluated on**, so
 the pictures always match the numbers in `ML-MODELS.md`.
 
@@ -37,13 +37,17 @@ and moved the old `backend/eval_outputs/` graphs: the unchanged English-emotion 
 From `backend/` (needs `matplotlib`, and the models + `data/clean/` in place):
 
 ```bash
-python generate_reports.py                                   # all 8 models
-python generate_reports.py --only emotion_bn,hate_bn         # some of them
-python generate_reports.py --only toxicity_banglish,emotion_banglish
-python generate_reports.py --out ../Z_DOCS/figures           # output root (this is the default)
+python ../scripts/generate_reports.py                                   # all 8 models
+python ../scripts/generate_reports.py --only emotion_bn,hate_bn         # some of them
+python ../scripts/generate_reports.py --only toxicity_banglish,emotion_banglish
+python ../scripts/generate_reports.py --out ../Z_DOCS/figures           # output root (this is the default)
 ```
 
 A model whose `.pkl` or test data is missing prints `SKIP` and the rest continue.
+
+> **Known mismatch:** the script's "deployed threshold" for Banglish toxicity is 0.70, but
+> `backend/scoring.py` uses 0.80 (`BANGLISH_TOXICITY_THRESHOLD`). Change `deployed=` for
+> `toxicity_banglish` in `CONFIGS` and re-run to make the report match the app.
 
 `--banglish-normalizer legacy|current` (default `legacy`): the two Banglish models read
 `.xlsx` files and rebuild their own test split. They were trained with the **old**
@@ -103,4 +107,4 @@ conjunct letters correctly, so Bangla words in a chart would look broken.
 ## Legacy script
 
 `backend/evaluate.py` is the original evaluator. It re-splits the raw data itself, so its
-numbers do **not** match the clean test sets. Use `generate_reports.py` for anything new.
+numbers do **not** match the clean test sets. Use `scripts/generate_reports.py` for anything new.

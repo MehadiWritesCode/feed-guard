@@ -91,7 +91,9 @@ This is the most complex file in the frontend.
 
 6. **Renders the dashboard**, which includes:
    - **4 stat cards:** Posts Analyzed, Harmful Content, Screen Time, Addiction Risk
-   - **"What's In Your Feed" section:** progress bars for toxicity % and clickbait %,
+   - **"What's In Your Feed" section** (⚠️ currently always shows 0% / no emotion,
+     because `fetchWeeklyReport()` in `lib/api.ts` drops `avg_toxicity_score`,
+     `avg_clickbait_score` and `dominant_emotion`; see `analysis/limitation.md`): progress bars for toxicity % and clickbait %,
      the most common emotion, and a plain-English "takeaway" sentence generated based
      on the numbers (e.g. "Your feed has a noticeable amount of toxic content this
      week" if toxicity is above 30%).

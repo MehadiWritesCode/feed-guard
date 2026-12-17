@@ -22,11 +22,9 @@ score instead of crashing the server. This is good for uptime, but it means a
 missing `.pkl` file for one language doesn't show up as an obvious error while the
 app is running — you have to check the terminal log at startup.
 
-**Most common reason this happens:** `.pkl` files are gitignored
-(`backend/models/*.pkl`). If this project was given to you as a **zip export**
-instead of a real `git clone`, some `.pkl` files may simply not have been included,
-even though the training scripts that would produce them ran successfully at some
-point.
+**Most common reason this happens:** a `.pkl` file the model needs is not in
+`backend/models/`. The files are gitignored (`backend/models/*.pkl`) and are created on
+your computer by the `train_*.py` scripts, so a fresh checkout has none until you train.
 
 **Fix:**
 
@@ -34,8 +32,8 @@ point.
    `✅ ... loaded` or `❌ Failed to load ...`. Find the one that failed.
 2. Check `backend/models/` and confirm the exact `.pkl` file(s) that model expects
    are actually there (see the file list at the top of `BACKEND-FILES-EXPLAINED.md`).
-3. If missing, either copy them in from wherever the original training was done, or
-   re-run the matching `train_*.py` script (see the table in `SETUP-GUIDE.md`).
+3. If missing, run the matching `train_*.py` script (see the table in `SETUP-GUIDE.md`,
+   part C).
 
 ---
 
@@ -177,7 +175,7 @@ manager, a different working directory), update `toxicity.py` to use the same
 
 ## `ModuleNotFoundError: No module named 'matplotlib'` (or `openpyxl`)
 
-**Cause:** `generate_reports.py` draws graphs with `matplotlib`, and the Banglish scripts
+**Cause:** `scripts/generate_reports.py` draws graphs with `matplotlib`, and the Banglish scripts
 read `.xlsx` files with `openpyxl`. Neither is needed to run the backend, so they are not
 in `requirements.txt`.
 
@@ -191,7 +189,7 @@ in `requirements.txt`.
 does not understand `\u0980-\u09FF` ranges. Any `df["col"].str.contains(...)` /
 `.str.replace(..., regex=True)` using a Bangla range fails.
 
-**Fix:** the current `prepare_all.py` and `data_audit.py` run these checks with Python's
+**Fix:** the current `prepare_all.py` runs these checks with Python's
 own `re` (via `.map`). If you write new code that touches Bangla ranges, do the same.
 
 ---
@@ -229,9 +227,9 @@ updates, memes and essays are skipped.
 ## A harmless post was flagged and the warning shows no reason
 
 **Cause:** no single signal reached its threshold; the flag came from the weighted blend
-(`BLEND_THRESHOLD = 0.45` in `backend/scoring.py`). Three mid-level scores can add up.
+(`BLEND_THRESHOLD = 0.65` in `backend/scoring.py`). Several mid-level scores can still add up.
 
-**Fix:** raise `BLEND_THRESHOLD` (0.65 is a reasonable start) and test on posts you
+**Fix:** raise `BLEND_THRESHOLD` a little more (for example 0.70) and test on posts you
 labelled yourself. Every flag from a single strong signal does show a reason.
 
 ---
@@ -252,7 +250,8 @@ trained.
 **Fix:** retrain **all four** Bangla models together (fake news, clickbait, emotion, hate)
 after any change to `bn_text_utils.py`. To go back to the previous models, restore the
 matching `.pkl` files, their `emotion_labels_bn.pkl`, and the old `bn_text_utils.py` and
-`fake_news.py` from your `backup_old/` folder.
+`fake_news.py` from the `backup_old/` copy you made before training
+(`TRAINING-GUIDE.md`, step 1).
 
 ---
 
@@ -264,6 +263,23 @@ matching `.pkl` files, their `emotion_labels_bn.pkl`, and the old `bn_text_utils
   `DATA-PIPELINE.md`.
 - Banglish models: if you retrained them with the current code, add
   `--banglish-normalizer current`.
+
+---
+
+## The panel says "NOTHING found on this page"
+
+**Cause:** Facebook changed its page structure and the selectors in `content.js`
+(`[role="article"]`, `data-ad-preview="message"`, ...) no longer match.
+
+**Fix:** inspect a post in DevTools and update `collectCandidates()` / `extractContent()`
+in `extensions/content.js`. There is no automatic repair.
+
+---
+
+## Posts with only a picture are never analyzed
+
+**Cause:** by design. The extension reads page text only; it does not access images, video
+or audio, and there is no OCR. See `analysis/limitation.md`.
 
 ---
 

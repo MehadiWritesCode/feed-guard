@@ -9,7 +9,7 @@ data/<raw datasets>  →  prepare_all.py  →  data/clean/*_train.csv, *_test.cs
                                                    │
                        train_*.py  ◀───────────────┘            (6 models)
                            │
-                    models/*.pkl  →  generate_reports.py  →  Z_DOCS/figures/
+                    models/*.pkl  →  scripts/generate_reports.py  →  Z_DOCS/figures/
 ```
 
 The two **Banglish** models (`train_toxicity_banglish.py`, `train_emotion_banglish.py`)
@@ -150,14 +150,11 @@ training. Changing one means retraining all four Bangla models together (fake ne
 clickbait, emotion, hate). `models/fake_news.py` now also cleans Bangla text before
 scoring, because its vectorizer splits on whitespace.
 
-## Checking a single dataset
+## Checking what the cleaning did
 
-```bash
-python data_audit.py --path data/bangla_hate/bengali_hate_speech.csv --text sentence --label hate --lang bn
-```
-
-`data_audit.py` only reports (nulls, mojibake, duplicates, label conflicts, balance, leak)
-and writes a cleaned copy; `prepare_all.py` is the one used for real training.
+`prepare_all.py` writes `data/clean/prepare_report.json`: for every dataset it lists the rows
+it dropped (duplicates, label conflicts, no Bangla letters, mojibake) and the final train/test
+sizes. Open it after each run to see what changed.
 
 ## Credits
 

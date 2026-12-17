@@ -3,7 +3,7 @@
 FeedGuard's database runs on **Supabase**, which is Postgres (a SQL database) plus
 built-in Google login. This doc explains every table.
 
-> ⚠️ **Honesty note:** This project's zip file does not include a `.sql` migration
+> ⚠️ **Honesty note:** This repository does not include a `.sql` migration
 > file with the actual `CREATE TABLE` statements or Row Level Security (RLS) policies.
 > The information below is rebuilt from `frontend/types/database.types.ts`, which is
 > an auto-generated file that mirrors whatever exists in the real Supabase project.
@@ -71,18 +71,27 @@ One row = one Facebook post that was scanned by the AI models.
 | `id`              | uuid      | Unique ID for this analyzed post                                                |
 | `session_id`      | uuid      | Which session this post was seen during (links to `sessions`)                   |
 | `user_id`         | uuid      | Which user saw this post (links to `users`)                                     |
-| `post_text`       | text      | The first 500 characters of the post's text                                     |
+| `post_text`       | text      | Always an **empty string**. For privacy `main.py` does not store the post text (it is analysed live and thrown away) |
 | `clickbait_score` | number    | 0 to 1 — how "clickbait-y" the post is                                          |
 | `toxicity_score`  | number    | 0 to 1 — how toxic the post's language is                                       |
 | `emotion_label`   | text      | The dominant emotion detected (e.g. "sadness", "joy")                           |
 | `sentiment_score` | number    | positive score minus negative score (can be negative)                           |
-| `is_harmful`      | boolean   | true/false — did a signal cross its threshold, or the blend cross 0.45? (`scoring.py`) |
+| `is_harmful`      | boolean   | true/false — did a signal cross its threshold, or the blend cross 0.65? (`scoring.py`) |
 | `political_bias`  | number    | Reserved column for a **future** feature (not built yet — always empty for now) |
 | `created_at`      | timestamp | When this row was saved                                                         |
 
 > 💡 Note: `political_bias` exists in the database already, ready for the "planned"
 > political bias / echo chamber feature mentioned in the main README — the column is
 > there, but no code currently fills it in.
+
+> ⚠️ Note: `main.py` inserts a `toxicity_score` column and the weekly report reads it, but
+> `frontend/types/database.types.ts` (auto-generated) does not list it. Make sure your
+> Supabase `analyzed_posts` table really has a `toxicity_score` column, then regenerate the
+> types file.
+
+> ⚠️ Note: one row is saved for every analysed **post and comment**, and there is no
+> `content_type` column, so the two cannot be told apart later. `clickbait_score` is also
+> saved for comments and Banglish text, where the value has no meaning.
 
 > ⚠️ Note: the backend now also calculates a **fake news score** for every post
 > (see `ML-MODELS.md` and `BACKEND-API.md`), and it can trigger a flag

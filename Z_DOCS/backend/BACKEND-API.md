@@ -3,10 +3,10 @@
 This is every endpoint in `backend/main.py`, explained simply. The backend runs at
 `http://localhost:8000` when started locally.
 
-All endpoints return JSON. There is no authentication check on the backend itself —
+All endpoints return JSON. There is **no authentication check** on the backend itself —
 the frontend gets the real logged-in user ID from Supabase Auth and passes it in
-(the backend trusts whatever `user_id` it is given). Keep this in mind if you ever
-deploy this publicly — see `TROUBLESHOOTING.md` for more on this.
+(the backend trusts whatever `user_id` it is given), and CORS allows every origin. Do not
+deploy this publicly as it is — see `analysis/limitation.md` → "Privacy and security".
 
 ---
 
@@ -79,12 +79,13 @@ reply).
 2. Feeds the emotion result into `sentiment.predict()`.
 3. `scoring.score_post()` decides the outcome. The text is flagged (`is_harmful: true`) if
    **any** of toxicity (≥ 0.70, Banglish ≥ 0.80), clickbait (≥ 0.80) or fake news (≥ 0.80)
-   reaches its own threshold, **or** the weighted blend of the signals reaches 0.45. Strong
+   reaches its own threshold, **or** the weighted blend of the signals reaches 0.65. Strong
    negative emotion never flags on its own; it is returned as `heavy_emotion`. Each flag
    comes with human-readable `reasons`. `score` is `max(blend, 0.9 × strongest signal)`.
    Details: `ML-MODELS.md` → "How signals combine", and `backend/scoring.py`.
-4. Saves a row into the `analyzed_posts` table (only the first 500 characters of the
-   post text are stored). **The fake news score is used in the formula above but is
+4. Saves a row into the `analyzed_posts` table. The post text is **not** stored
+   (`post_text` is written as an empty string for privacy); only the scores, the emotion
+   label and `is_harmful` are. **The fake news score is used in the formula above but is
    NOT saved to this table** — it's recalculated fresh on every request, on purpose
    (see `fn = fake_news.predict(text)  # computed fresh each time, not stored in DB`
    in `main.py`).
@@ -96,7 +97,7 @@ reply).
   "score": 0.72,
   "is_harmful": true,
   "reasons": [
-    { "type": "clickbait", "score": 0.81, "label": "Clickbait headline style" }
+    { "type": "clickbait", "score": 0.81, "label": "Sensational headline style" }
   ],
   "lang": "bn",
   "limited": false,
@@ -127,6 +128,9 @@ reply).
 - `limited: true` means the text was Banglish: clickbait and fake news were not used.
 - `heavy_emotion` is `{ "emotion": "...", "score": ... }` when negative emotion is strong
   but reliable, otherwise `null`.
+- `scoring.py` also computes `suppressed_toxicity` (Banglish "soft" toxicity that is not
+  flagged), but `main.py` does **not** include it in the response, so the extension cannot
+  show it.
 
 **Required fields:** `user_id` and `session_id` are required — the request fails with
 a `400` error if either is missing.
@@ -346,7 +350,5 @@ See `TROUBLESHOOTING.md` for more about this mismatch.
 
 ## Coming later: scam detection
 
-Once the scam detection model (see `ML-MODELS.md`) finishes training, it will be
-added into `/analyze/clickbait`'s response as a 6th signal, and the harmful-score
-formula will be rebalanced to include it. This doc will be updated at that point —
-it is **not live yet**.
+Scam detection is only a plan (see `ML-MODELS.md`). There is no scam code in the backend
+and no `scam` field in any response. This doc will be updated if it is ever added.

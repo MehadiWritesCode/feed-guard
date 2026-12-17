@@ -2,14 +2,45 @@
 
 Notable changes to the AI models, data and documentation. Older history: `git log`.
 
+## 2026-12-17 — Documentation brought in line with the code
+
+No model or code was changed; only the documentation under `Z_DOCS/`.
+
+### Added
+- `analysis/limitation.md`: honest list of what FeedGuard cannot do, where the models are
+  weak, security/privacy gaps, unfinished features and checked code inconsistencies.
+- `analysis/output.md`: the real model numbers (at 0.50 and at the deployed thresholds), what the
+  API returns, what the user sees, and observed examples.
+- `SETUP-GUIDE.md` rewritten as a full manual: Supabase tables (SQL), Google sign-in, running
+  the backend/dashboard/extension, retraining, graphs, quick tests, tunable settings.
+
+### Corrected (the docs were out of date)
+- `BLEND_THRESHOLD` is **0.65** in `scoring.py` (docs said 0.45).
+- The post text is **not stored**: `main.py` writes `post_text = ""` (docs said "first 500
+  characters"). The extension sends up to 1,000 characters (docs said 500).
+- `generate_reports.py` lives in `scripts/` and is run from `backend/` as
+  `python ../scripts/generate_reports.py`. References to a non-existent `data_audit.py` were removed.
+- Banglish results added to `ML-MODELS.md` (toxicity accuracy 0.935; emotion accuracy 0.593).
+- Scam detection is described as a plan only; there is no scam code in the repository.
+- `EXTENSION-EXPLAINED.md` `content.js` section rewritten (the old text described functions
+  that no longer exist); `TROUBLESHOOTING.md` lost an outdated entry about a relative path in
+  `toxicity.py` and gained entries for ports, the "NOTHING found" panel and image-only posts.
+- `DATABASE-SCHEMA.md`: notes on the missing `toxicity_score` in the generated types file and on
+  posts and comments sharing one table.
+
+### Found while checking (not fixed, see `analysis/limitation.md` section 6)
+- `suppressed_toxicity` is not returned by `main.py`; `fetchWeeklyReport()` drops
+  `avg_toxicity_score`, `avg_clickbait_score` and `dominant_emotion`; session counters count
+  posts and comments differently; Banglish toxicity "deployed" threshold in the report (0.70)
+  differs from `scoring.py` (0.80); no backend authentication.
+
 ## 2026-11-30 — Data cleaning and model retraining
 
 ### Added
 - `backend/prepare_all.py`: one command that cleans all datasets (de-duplication,
   label-conflict removal, leak-free splits, source-tag stripping, Anger/Sadness fix) and
   writes `backend/data/clean/` plus `prepare_report.json`.
-- `backend/data_audit.py`: audit report for a single dataset.
-- `backend/generate_reports.py`: confusion matrices, ROC/PR curves, threshold analysis,
+- `scripts/generate_reports.py`: confusion matrices, ROC/PR curves, threshold analysis,
   per-class metrics, accuracy by length, top features and `metrics.json` per model.
 - `scripts/organize_figures.py`: builds the `Z_DOCS/figures/` folder structure and archives
   the old graphs.
@@ -64,6 +95,6 @@ Notable changes to the AI models, data and documentation. Older history: `git lo
 - Bangla hate speech over-scores the word `বাচ্চা`; some insults in that dataset are
   labelled "not hate".
 - `BLEND_THRESHOLD = 0.45` can flag a harmless text from three mid-level scores; consider
-  0.65 after checking real posts.
+  0.65 after checking real posts. (*Later raised to 0.65 in the code, see 2026-12-17.*)
 - `fake_news_threshold_bn.pkl` (0.787) is saved but not used by `models/fake_news.py`.
 - Posts whose text is only inside an image cannot be analyzed.

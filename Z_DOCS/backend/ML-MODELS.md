@@ -60,10 +60,13 @@ models use word TF-IDF. All run on a normal CPU.
 | Bangla emotion (6 class)  | Logistic Regression |     3,788 |    0.629 | **macro-F1 0.516**               |
 | Bangla hate speech        | Logistic Regression |     5,929 |    0.904 | macro-F1 0.89 (hate-class F1 0.86) |
 | English emotion (6 class) | Logistic Regression |     (HF test split) | 0.89 | unchanged since the first release |
-| Banglish toxicity         | Logistic Regression |     1,517 | see script output | `train_toxicity_banglish.py` prints it |
-| Banglish emotion          | Logistic Regression |    ~11,600 | see script output | `train_emotion_banglish.py` prints it |
+| Banglish toxicity         | Logistic Regression |     1,517 |    0.935 | macro-F1 0.935 (test set is 50% toxic, so real precision will be lower) |
+| Banglish emotion (6 class) | Logistic Regression |    11,616 |    0.593 | macro-F1 0.590 |
 
 Graphs for each row: `Z_DOCS/figures/02_models/<model>/` (see `EVALUATION-REPORTS.md`).
+Every number is also in each folder's `metrics.json`. A fuller, honest reading of these
+numbers (including the thresholds the app really uses) is in `analysis/output.md`; what the
+models cannot do is in `analysis/limitation.md`.
 
 ---
 
@@ -333,7 +336,7 @@ blend reaches `BLEND_THRESHOLD`.**
 | Fake news         | 0.80           | yes             | 0.20 |
 | Negative emotion  | 0.75           | **no** (reported as `heavy_emotion`) | 0.20 |
 
-- `BLEND_THRESHOLD = 0.45`, computed over the signals that are available (a skipped or
+- `BLEND_THRESHOLD = 0.65`, computed over the signals that are available (a skipped or
   unreliable signal is removed, weights re-normalised).
 - The reported `score` is `max(blend, 0.9 × strongest flaggable signal)`.
 - **Comments:** only toxicity and emotion count (clickbait/fake news make no sense on a
@@ -342,10 +345,11 @@ blend reaches `BLEND_THRESHOLD`.**
 - Every flag carries human-readable `reasons`. A flag **with no reason** means it came from
   the blend alone.
 
-**Known weakness:** the blend can flag a harmless text when three mid-level scores add up
-(e.g. a meme: toxicity 0.55 + clickbait 0.47 + emotion 0.81 → blend 0.59 ≥ 0.45, no reason
-shown). If you see such flags, raise `BLEND_THRESHOLD` (0.65 is a reasonable start) after
-checking on posts you labelled yourself.
+**Known weakness:** the blend can still flag a harmless text when several mid-level scores
+add up. The threshold was raised from 0.45 to 0.65 for this reason: a meme with toxicity 0.55 +
+clickbait 0.47 + emotion 0.81 has a blend of 0.59, which was flagged (with no reason) at 0.45
+and is **not** flagged at 0.65. The value is still a hand-picked guess; check it on posts you
+labelled yourself.
 
 ---
 
@@ -371,12 +375,11 @@ checking on posts you labelled yourself.
 
 ---
 
-## Planned: Scam Detection (6th signal, in progress)
+## Planned: Scam Detection (6th signal, not started in code)
 
-A 6th self-trained model, **scam detection**, is being built as a course-project extension.
-It is trained separately (several classical models compared) and is **not wired into
-`main.py` yet**. Planned features on top of TF-IDF: URL/shortlink presence, money and
+A 6th model, **scam detection**, is only an idea so far. There is **no scam code in this
+repository** and nothing is wired into `main.py`. Planned features on top of TF-IDF: URL/shortlink presence, money and
 currency mentions, urgency keywords, prize/lottery keywords, requests for personal info
 (OTP, PIN, account number), and mentions of financial platforms (bKash, Nagad, Rocket,
-banks) combined with suspicious verbs (blocked, verify, claim). When it is done, this
+banks) combined with suspicious verbs (blocked, verify, claim). If it is added, this
 section, `BACKEND-API.md` and `BACKEND-FILES-EXPLAINED.md` will be updated.
